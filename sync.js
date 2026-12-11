@@ -45,8 +45,8 @@ if (typeof window === 'undefined') return; /* loaded by the unit tests */
 var A = window.CollectionApp;
 if (!window.supabase || !A) return;
 
-var sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
-var S = { session: null, hid: null, myName: '', role: '', members: [], peerRows: [], state: 'out', err: '', last: null, invite: '', note: '' };
+var sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, flowType: 'pkce' } });
+var S = { session: null, hid: null, myName: '', role: '', members: [], peerRows: [], state: 'out', err: '', last: null, invite: '', note: '', view: '', email: '', recover: false };
 var busy = false, again = false, chan = null, tSave = null, tKick = null;
 
 function $(s) { return document.querySelector(s); }
@@ -193,10 +193,17 @@ function openPanel(keep) {
   var d = $('#dlg'); if (!d) return;
   var h = '<div data-sypanel>', who = S.session ? esc(S.session.user.email) : '';
   if (S.note) { h += '<p class="small">' + esc(S.note) + '</p>'; }
-  if (S.state === 'out' || !S.session) {
+  if (S.recover && S.session) {
+    h += pwForm('Choose a new password', 'Set the new password for ' + who + '. You stay signed in.');
+  } else if ((S.state === 'out' || !S.session) && S.view === 'forgot') {
+    h += '<form data-syform="forgot"><h3>Forgot your password?</h3><p class="muted small">Enter your email and we will send a link to choose a new one. Open the link in this same browser.</p>' +
+      '<label>Email</label><input name="email" type="email" required autocomplete="email" value="' + esc(S.email) + '">' +
+      '<div class="dlgbtns"><button type="button" data-sy="back">Back to sign in</button><button class="primary" type="submit">Send reset link</button></div></form>';
+  } else if (S.state === 'out' || !S.session) {
     h += '<form data-syform="auth"><h3>Sign in to sync</h3><p class="muted small">Keeps your Have/Want in the cloud and shared with your household. The site still works without signing in.</p>' +
       '<label>Email</label><input name="email" type="email" required autocomplete="email">' +
       '<label>Password (10+ characters to create an account)</label><input name="password" type="password" required autocomplete="current-password">' +
+      '<p class="small" style="margin:.6rem 0 0"><button type="button" class="linkbtn" data-sy="forgot">Forgot your password?</button></p>' +
       '<div class="dlgbtns"><button type="button" data-sy="close">Close</button><button type="submit" value="up">Create account</button><button class="primary" type="submit" value="in">Sign in</button></div></form>';
   } else if (!S.hid) {
     if (S.state === 'error') h += '<p class="small" style="color:var(--red)">Problem: ' + esc(S.err) + '</p>';
@@ -205,6 +212,7 @@ function openPanel(keep) {
       '<div class="dlgbtns"><button class="primary" type="submit">Create household</button></div></form>' +
       '<form data-syform="join" style="margin-top:1rem"><label>Invite code</label><input name="code" required autocomplete="off"><label>Your name (shown to housemates)</label><input name="who" required>' +
       '<div class="dlgbtns"><button class="primary" type="submit">Join</button></div></form>' +
+      pwDetails() +
       '<div class="dlgbtns"><button type="button" data-sy="out">Sign out</button><button type="button" data-sy="close">Close</button></div>';
   } else {
     var ppl = S.members.map(function (m) { return esc(m.display_name || 'Member') + (m.user_id === uid() ? ' (you)' : '') + ' <span class="muted small">' + esc(m.role) + '</span>'; }).join('<br>');
@@ -215,6 +223,7 @@ function openPanel(keep) {
       h += '<form data-syform="invite" style="margin-top:1rem"><label>Invite someone</label><div class="row"><select name="role"><option value="member">Household member (shares collections)</option><option value="friend">Friend</option></select><button type="submit">Make invite code</button></div>' +
         (S.invite ? '<p class="small">Code: <b style="user-select:all">' + esc(S.invite) + '</b><br><span class="muted">Single use, valid 7 days. Send it privately.</span></p>' : '') + '</form>';
     }
+    h += pwDetails();
     h += '<div class="dlgbtns"><button type="button" data-sy="out">Sign out</button><button type="button" data-sy="now">Sync now</button><button class="primary" type="button" data-sy="close">Close</button></div>';
   }
   h += '</div>';
@@ -223,18 +232,31 @@ function openPanel(keep) {
   if (!keep) S.note = '';
 }
 
+function pwForm(title, lead) {
+  return '<form data-syform="pw">' + (title ? '<h3>' + title + '</h3>' : '') + (lead ? '<p class="muted small">' + lead + '</p>' : '') +
+    '<label>New password (10+ characters)</label><input name="pw1" type="password" required minlength="10" autocomplete="new-password">' +
+    '<label>Type it again</label><input name="pw2" type="password" required minlength="10" autocomplete="new-password">' +
+    '<div class="dlgbtns"><button class="primary" type="submit">Change password</button></div></form>';
+}
+function pwDetails() {
+  return '<details class="pwbox" style="margin-top:1rem"' + (S.pwOpen ? ' open' : '') + '><summary>Change password</summary>' + pwForm('', '') + '</details>';
+}
 function say(m) { S.note = m; openPanel(true); }
 function fv(f, n) { var e = f.elements[n]; return e ? e.value.trim() : ''; }
-function nice(e) { var m = (e && e.message) || String(e); if (/invalid login/i.test(m)) return 'Wrong email or password.'; if (/invalid or expired invite/i.test(m)) return 'That invite code is invalid, expired or already used.'; return m; }
+function nice(e) { var m = (e && e.message) || String(e); if (/invalid login/i.test(m)) return 'Wrong email or password.'; if (/same as the old|different from the old/i.test(m)) return 'Choose a password you have not used before.'; if (/rate limit|too many/i.test(m)) return 'Too many requests. Wait a few minutes and try again.'; if (/invalid or expired invite/i.test(m)) return 'That invite code is invalid, expired or already used.'; return m; }
 
 document.addEventListener('click', function (e) {
   var t = e.target.closest('[data-sy]'); if (!t || t.tagName === 'DIALOG') return;
   var a = t.dataset.sy;
-  if (a === 'close') { var d = $('#dlg'); if (d.open) d.close(); }
+  if (a === 'close') { S.view = ''; var d = $('#dlg'); if (d.open) d.close(); }
+  else if (a === 'forgot') { var ei = document.querySelector('[data-sypanel] input[name=email]'); S.email = ei ? ei.value.trim() : S.email; S.view = 'forgot'; openPanel(true); }
+  else if (a === 'back') { S.view = ''; openPanel(true); }
   else if (a === 'out') { sb.auth.signOut().then(function () { var d = $('#dlg'); if (d.open) d.close(); }); }
   else if (a === 'now') { S.note = ''; reconcile(); }
 });
-$('#dlg') && $('#dlg').addEventListener('close', function () { delete this.dataset.sy; });
+$('#dlg') && $('#dlg').addEventListener('close', function () { delete this.dataset.sy; S.view = ''; });
+
+document.addEventListener('toggle', function (e) { if (e.target.classList && e.target.classList.contains('pwbox')) S.pwOpen = e.target.open; }, true);
 
 document.addEventListener('submit', async function (e) {
   var f = e.target.closest('form[data-syform]'); if (!f) return;
@@ -252,6 +274,18 @@ document.addEventListener('submit', async function (e) {
         var r2 = await sb.auth.signInWithPassword({ email: email, password: pw });
         if (r2.error) return say(nice(r2.error));
       }
+    } else if (k === 'forgot') {
+      S.email = fv(f, 'email');
+      var fr = await sb.auth.resetPasswordForEmail(S.email);
+      if (fr.error) return say(nice(fr.error));
+      S.view = ''; say('If that email has an account, a reset link is on its way. Open it in this browser. It may take a few minutes.');
+    } else if (k === 'pw') {
+      var p1 = f.elements.pw1.value, p2 = f.elements.pw2.value;
+      if (p1.length < 10) return say('Use at least 10 characters for the password.');
+      if (p1 !== p2) return say('The two passwords do not match.');
+      var pr = await sb.auth.updateUser({ password: p1 });
+      if (pr.error) return say(nice(pr.error));
+      S.recover = false; S.pwOpen = false; say('Password changed.');
     } else if (k === 'create') {
       var c = await sb.rpc('create_household', { p_name: fv(f, 'name'), p_display_name: fv(f, 'who') });
       if (c.error) return say(nice(c.error));
@@ -271,5 +305,17 @@ document.addEventListener('submit', async function (e) {
     }
   } catch (er) { say(nice(er)); }
 });
+/* returning from a password-reset email: the link lands here with ?code=... (PKCE) */
+(function () {
+  var code = new URLSearchParams(location.search).get('code');
+  if (!code) return;
+  window.__recovering = true;
+  try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {}
+  sb.auth.exchangeCodeForSession(code).then(function (r) {
+    if (r.error) { S.view = 'forgot'; S.note = 'That reset link is invalid, expired, or was opened in a different browser than the one that asked for it. Request a new link here.'; }
+    else S.recover = true;
+    openPanel(true);
+  }).catch(function () { S.note = 'The reset link could not be used. Request a new one.'; S.view = 'forgot'; openPanel(true); });
+})();
 paint();
 })();

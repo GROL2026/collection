@@ -1,0 +1,130 @@
+/* Welcome splash (first visit) and Help (button or F1). Standalone: needs only the page. */
+(function () {
+  'use strict';
+  if (typeof document === 'undefined') return;
+  var KEY = 'collection.welcomed.v1';
+
+  function seen() { try { return localStorage.getItem(KEY) === '1'; } catch (e) { return true; } }
+  function mark() { try { localStorage.setItem(KEY, '1'); } catch (e) {} }
+  function show(d) { if (d.showModal) { if (!d.open) d.showModal(); } else d.setAttribute('open', ''); }
+  function hide(d) { if (d.close) { if (d.open) d.close(); } else d.removeAttribute('open'); }
+  function mk(tag, id, html) { var e = document.createElement(tag); if (id) e.id = id; if (html) e.innerHTML = html; document.body.appendChild(e); return e; }
+
+  /* ---------- the picture: three bottles, filling to different levels ---------- */
+  function bottle(i, cx, bw, bh, nh, fill, label, d) {
+    var l = cx - bw / 2, r = cx + bw / 2, y0 = 190 - bh, nw = 22, a = cx - nw / 2, b = cx + nw / 2, ny = y0 - 22;
+    var path = 'M' + l + ',190V' + (y0 + 10) + 'Q' + l + ',' + y0 + ' ' + (a - 6) + ',' + (y0 - 8) +
+      'Q' + a + ',' + (y0 - 14) + ' ' + a + ',' + ny + 'V' + (ny - nh) + 'H' + b + 'V' + ny +
+      'Q' + b + ',' + (y0 - 14) + ' ' + (b + 6) + ',' + (y0 - 8) + 'Q' + r + ',' + y0 + ' ' + r + ',' + (y0 + 10) + 'V190Z';
+    var top = 190 - bh * fill, ly = 190 - bh * .62, lh = bh * .3;
+    return '<clipPath id="spc' + i + '"><path d="' + path + '"/></clipPath>' +
+      '<g style="--d:' + d + 's">' +
+      '<rect class="liq" x="' + l + '" y="' + top + '" width="' + bw + '" height="' + (190 - top) + '" clip-path="url(#spc' + i + ')"/>' +
+      '<rect class="shine" x="' + (l + 7) + '" y="' + (y0 + 16) + '" width="5" height="' + (bh - 40) + '" rx="2.5"/>' +
+      '<rect class="lab" style="--c:' + label + '" x="' + (l + 8) + '" y="' + ly + '" width="' + (bw - 16) + '" height="' + lh + '" rx="2"/>' +
+      '<path class="out" d="' + path + '"/>' +
+      '<rect class="cap" x="' + (a - 1) + '" y="' + (ny - nh - 11) + '" width="' + (nw + 2) + '" height="13" rx="2.5"/></g>';
+  }
+  var PICTURE =
+    '<svg class="sp-shelf" viewBox="0 8 480 207" aria-hidden="true" focusable="false"><defs>' +
+    '<linearGradient id="spLiq" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e8a83a"/><stop offset="1" stop-color="#8a4a14"/></linearGradient>' +
+    '<radialGradient id="spGlow"><stop offset="0" stop-color="#e0a030" stop-opacity=".55"/><stop offset="1" stop-color="#e0a030" stop-opacity="0"/></radialGradient></defs>' +
+    '<ellipse class="glow" cx="240" cy="196" rx="230" ry="26"/>' +
+    bottle(0, 118, 60, 112, 30, .86, '#e9dcc0', 0) +
+    bottle(1, 240, 66, 134, 36, .62, '#c9553d', .3) +
+    bottle(2, 362, 58, 100, 26, .34, '#d8c9a8', .6) +
+    '<rect class="wood" x="24" y="190" width="432" height="14" rx="2"/><rect class="wood-hi" x="24" y="190" width="432" height="2"/></svg>';
+
+  /* ---------- splash ---------- */
+  var spl;
+  function closeSplash(thenHelp) {
+    mark(); if (spl) hide(spl);
+    if (thenHelp) openHelp(); else { var m = document.getElementById('app'); if (m && m.focus) { m.setAttribute('tabindex', '-1'); m.focus({ preventScroll: true }); } }
+  }
+  function openSplash() {
+    if (!spl) {
+      spl = mk('dialog', 'splash',
+        '<div class="sp-wrap">' + PICTURE +
+        '<div class="sp-text">' +
+        '<h1 class="sp-title" id="spt">Collection</h1>' +
+        '<p class="sp-tag">Know what is on your shelf, what you are chasing, and what to buy next.</p>' +
+        '<ul class="sp-points">' +
+        '<li><b>Collections with goals</b><span>Pick a collection, set its goals, and watch the progress fill in as you add bottles.</span></li>' +
+        '<li><b>Have and Want</b><span>Each person marks their own bottles. Collections and their goals are shared.</span></li>' +
+        '<li><b>Should I buy?</b><span>Check a bottle against your active collections before you pay for it.</span></li>' +
+        '<li><b>Yours to change</b><span>The Handbook collections are a starting point. Rename, add, remove or hide anything.</span></li>' +
+        '</ul>' +
+        '<div class="sp-actions"><button class="sp-go" data-sp="go" autofocus>Get started</button><button class="sp-link" data-sp="help">How it works</button></div>' +
+        '<p class="sp-foot">Press F1 at any time for help.</p></div></div>');
+      spl.setAttribute('aria-labelledby', 'spt');
+      spl.addEventListener('click', function (e) { var a = e.target.closest && e.target.closest('[data-sp]'); if (a) closeSplash(a.getAttribute('data-sp') === 'help'); });
+      spl.addEventListener('cancel', function () { mark(); });
+      spl.addEventListener('close', function () { mark(); });
+    }
+    show(spl);
+    var go = spl.querySelector('.sp-go'); if (go) go.focus();
+  }
+
+  /* ---------- help ---------- */
+  var hlp;
+  var SECTIONS = [
+    ['Get started', true,
+      '<p>Open <b>Dashboard</b> and pick a collection. Each one lists its goals and the bottles that count toward them.</p>' +
+      '<ul><li>Tap <b>Have</b> on a bottle you own.</li><li>Tap <b>Want</b> on one you are after. It lands on your <b>Wishlist</b>.</li><li>Use <b>Catalog</b> to find any bottle the site knows about.</li></ul>'],
+    ['Collections and goals', false,
+      '<p>A collection has one or more goals, such as a set to complete. The first goal is the main one. Progress bars show how much of each goal you have.</p>' +
+      '<p>A collection is <b>Active</b> when you are working on it. Active collections are what <b>Should I buy?</b> measures against. You and your household share each collection\'s status.</p>'],
+    ['Should I buy?', false,
+      '<p>Search for a bottle and get a verdict against your collections.</p>' +
+      '<ul><li><span class="vtag b">BUY</span> It fills your main goal in an active collection and nobody in your household owns it.</li>' +
+      '<li><span class="vtag m">MAYBE</span> It is an extra or optional bottle, or its collection is not active.</li>' +
+      '<li><span class="vtag p">PASS</span> It is already owned, fits no collection, or its collection is complete or archived.</li></ul>'],
+    ['Edit anything', false,
+      '<p>Open a collection and choose <b>Edit collection</b> to change its name, notes, completion rule and goals. Each bottle has an <b>Edit</b> button to change its role or move it between goals, or remove it.</p>' +
+      '<p>You can hide a Handbook collection. Restore it from <b>Settings</b>. <b>Reset to Handbook</b> undoes your changes to one collection.</p>'],
+    ['Share with your household', false,
+      '<p>Use the sync button in the top bar to sign in. One person creates the household and makes an invite code. The other person signs in, picks <b>Join</b>, and enters the code.</p>' +
+      '<p>After that, each of you keeps your own Have and Want, and you can see each other\'s. Edits to collections are shared. The app still works offline and syncs when it can.</p>'],
+    ['Back up your data', false,
+      '<p>Without signing in, your data lives in this browser only. Open <b>Settings</b> and choose <b>Export backup</b> to save a copy. You can import it on another device.</p>'],
+    ['Keyboard', false,
+      '<ul><li><kbd>F1</kbd> opens this help.</li><li><kbd>Esc</kbd> closes a dialog.</li><li><kbd>Tab</kbd> moves between controls.</li></ul>']
+  ];
+  function buildHelp() {
+    var body = SECTIONS.map(function (s) {
+      return '<details class="hp"' + (s[1] ? ' open' : '') + '><summary>' + s[0] + '</summary><div class="hp-in">' + s[2] + '</div></details>';
+    }).join('');
+    hlp = mk('dialog', 'helpdlg',
+      '<div class="hp-head"><h2 id="hpt">Help</h2><button class="hp-x" data-hp="x" aria-label="Close help">×</button></div>' +
+      '<div class="hp-body">' + body + '</div>' +
+      '<div class="hp-foot"><span>Press <kbd>F1</kbd> any time.</span><button data-hp="welcome">Show the welcome screen</button></div>');
+    hlp.setAttribute('aria-labelledby', 'hpt');
+    hlp.addEventListener('click', function (e) {
+      if (e.target === hlp) { hide(hlp); return; }
+      var a = e.target.closest && e.target.closest('[data-hp]'); if (!a) return;
+      if (a.getAttribute('data-hp') === 'x') hide(hlp);
+      else { hide(hlp); openSplash(); }
+    });
+  }
+  function openHelp() { if (!hlp) buildHelp(); show(hlp); var x = hlp.querySelector('.hp-x'); if (x) x.focus(); }
+  function toggleHelp() { if (hlp && hlp.open) hide(hlp); else openHelp(); }
+
+  /* ---------- wiring ---------- */
+  function init() {
+    var top = document.querySelector('header.top');
+    if (top && !top.querySelector('.helpbtn')) {
+      var b = document.createElement('button');
+      b.className = 'helpbtn'; b.type = 'button'; b.title = 'Help (F1)'; b.setAttribute('aria-label', 'Help');
+      b.textContent = '?';
+      b.addEventListener('click', toggleHelp);
+      top.appendChild(b);
+    }
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'F1' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); toggleHelp(); }
+    });
+    var force = /[?&]welcome\b/.test(location.search);
+    if (force || !seen()) openSplash();
+  }
+  window.CollectionHelp = { openHelp: openHelp, openSplash: openSplash };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();

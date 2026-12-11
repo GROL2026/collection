@@ -1,0 +1,62 @@
+/* Welcome splash + Help. Splash is always dark (a bar at night); Help follows the app theme. */
+.helpbtn{flex:none;width:2rem;height:2rem;border-radius:50%;border:1px solid var(--line);background:var(--card2);color:var(--muted);font:600 1rem/1 Georgia,"Iowan Old Style",serif;cursor:pointer;margin-left:.4rem}
+.helpbtn:hover{color:var(--text);border-color:var(--amber)}
+.helpbtn:focus-visible,.sp-go:focus-visible,.sp-link:focus-visible,.hp-x:focus-visible,.hp summary:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
+
+/* ---------- splash ---------- */
+dialog#splash{inset:0;width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;color:#f0e8dc;overflow:auto;
+  background:
+    radial-gradient(60% 46% at 50% 30%,rgba(224,160,48,.20),rgba(224,160,48,0) 70%),
+    radial-gradient(90% 60% at 50% 110%,rgba(120,60,20,.28),rgba(120,60,20,0) 70%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 .9 0 0 0 0 .8 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"),
+    #100d0a}
+dialog#splash::backdrop{background:#100d0a}
+.sp-wrap{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:clamp(1.2rem,4vh,3rem) 1.4rem;text-align:center}
+.sp-shelf{width:min(25rem,86vw);height:auto;overflow:visible}
+.sp-shelf .out{fill:rgba(240,232,220,.05);stroke:rgba(240,232,220,.38);stroke-width:1.2}
+.sp-shelf .liq{fill:url(#spLiq);transform-box:fill-box;transform-origin:50% 100%;transform:scaleY(0);animation:spFill 1.15s cubic-bezier(.2,.7,.2,1) forwards;animation-delay:calc(.5s + var(--d))}
+.sp-shelf .shine{fill:rgba(255,246,225,.16);opacity:0;animation:spFade .8s ease forwards;animation-delay:calc(1.1s + var(--d))}
+.sp-shelf .lab{fill:var(--c);opacity:0;animation:spFade .7s ease forwards;animation-delay:calc(.95s + var(--d))}
+.sp-shelf .cap{fill:#2a2018;stroke:rgba(240,232,220,.3);stroke-width:1}
+.sp-shelf .wood{fill:#3a2a1c}.sp-shelf .wood-hi{fill:#5a4129}
+.sp-shelf .glow{fill:url(#spGlow);opacity:0;animation:spFade 1.6s ease forwards;animation-delay:2s}
+.sp-text{animation:spFade 1.2s ease both;animation-delay:.25s;max-width:36rem;width:100%}
+.sp-title{font:600 clamp(2.5rem,8vw,3.8rem)/1 "Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;letter-spacing:-.015em;margin:1rem 0 .5rem;color:#f6eee1}
+.sp-tag{font:italic 1.2rem/1.45 "Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;color:#cdbfaa;margin:0 auto 1.3rem;max-width:26rem}
+.sp-points{list-style:none;margin:0 0 1.4rem;padding:0;text-align:left;border-top:1px solid rgba(240,232,220,.14)}
+.sp-points li{display:grid;grid-template-columns:11.5rem 1fr;gap:.2rem 1.2rem;padding:.6rem .2rem;border-bottom:1px solid rgba(240,232,220,.14)}
+.sp-points b{font:600 1.02rem/1.35 "Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;color:#f0e8dc}
+.sp-points span{color:#b9ab97;font-size:.95rem;line-height:1.5}
+.sp-actions{display:flex;gap:.9rem;justify-content:center;align-items:center;flex-wrap:wrap}
+.sp-go{background:#e0a030;color:#1a1208;border:0;border-radius:999px;padding:.8rem 1.7rem;font:600 1.05rem system-ui,sans-serif;cursor:pointer;box-shadow:0 6px 24px rgba(224,160,48,.28);transition:transform .15s ease,box-shadow .15s ease}
+.sp-go:hover{transform:translateY(-1px);box-shadow:0 10px 30px rgba(224,160,48,.38)}
+.sp-link{background:none;border:0;color:#d9c9ae;font:1rem system-ui,sans-serif;cursor:pointer;text-decoration:underline;text-underline-offset:.25em;padding:.6rem .4rem}
+.sp-link:hover{color:#fff}
+.sp-foot{color:#8f8372;font-size:.85rem;margin:.9rem 0 0}
+@keyframes spFill{to{transform:scaleY(1)}}
+@keyframes spFade{from{opacity:0}to{opacity:1}}
+@media (max-width:560px){.sp-points li{grid-template-columns:1fr}.sp-tag{font-size:1.1rem}}
+@media (prefers-reduced-motion:reduce){.sp-shelf .liq{animation:none;transform:none}.sp-shelf .shine,.sp-shelf .lab,.sp-shelf .glow,.sp-text{animation:none;opacity:1}.sp-go{transition:none}}
+
+/* ---------- help ---------- */
+dialog#helpdlg{width:min(42rem,94vw);max-height:88vh;max-height:88dvh;padding:0;border:1px solid var(--line);border-radius:var(--r);background:var(--card);color:var(--text);box-shadow:var(--shadow);overflow:hidden}
+dialog#helpdlg[open]{display:flex;flex-direction:column}
+dialog#helpdlg::backdrop{background:rgba(10,8,6,.62)}
+.hp-head{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:1rem 1.2rem .8rem;border-bottom:1px solid var(--line)}
+.hp-head h2{margin:0;font:600 1.6rem/1.1 "Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif}
+.hp-x{background:none;border:1px solid var(--line);color:var(--muted);border-radius:999px;width:2rem;height:2rem;cursor:pointer;font-size:1.1rem;line-height:1}
+.hp-x:hover{color:var(--text);border-color:var(--amber)}
+.hp-body{overflow:auto;padding:.4rem 1.2rem 1rem}
+.hp{border-bottom:1px solid var(--line)}
+.hp summary{cursor:pointer;list-style:none;padding:.85rem 0;font:600 1.1rem/1.3 "Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;display:flex;justify-content:space-between;gap:1rem}
+.hp summary::-webkit-details-marker{display:none}
+.hp summary::after{content:"+";color:var(--amber);font-family:system-ui,sans-serif;font-weight:400}
+.hp[open] summary::after{content:"\2212"}
+.hp-in{padding:0 0 1rem;color:var(--text);max-width:36rem}
+.hp-in p{margin:.2rem 0 .6rem}.hp-in ul{margin:.2rem 0 .6rem;padding-left:1.2rem}.hp-in li{margin:.25rem 0}
+.hp-in .muted{color:var(--muted)}
+.vtag{display:inline-block;font-weight:700;font-size:.8rem;padding:.05rem .45rem;border-radius:5px;border:1px solid currentColor}
+.vtag.b{color:#4caf7a}.vtag.m{color:#d9942b}.vtag.p{color:#c0675b}
+kbd{font:600 .82rem ui-monospace,Consolas,monospace;background:var(--card2);border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:.05rem .4rem}
+.hp-foot{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;padding:.7rem 1.2rem;border-top:1px solid var(--line);color:var(--muted);font-size:.9rem}
+.hp-foot button{background:none;border:0;color:var(--amber);cursor:pointer;font:inherit;text-decoration:underline;text-underline-offset:.2em;padding:.2rem}

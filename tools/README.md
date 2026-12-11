@@ -16,3 +16,16 @@ Run from the project folder in Command Prompt, one command per line:
 
 Source: TTB Public COLA Registry, https://www.ttbonline.gov/colasonline/publicSearchColasBasic.do
 (federal label approvals - authoritative for what exists, with no prices or ratings).
+
+## Crawler: cola_fetch.py
+
+Crawls the TTB Public COLA Registry (whiskey classes, 1996 to today) into `db\bourbon.db`.
+Resumable (Ctrl+C is safe), polite (2 s between requests), and splits any window that hits TTB's result cap down to single days.
+
+    python tools\cola_fetch.py probe      first run: checks the site layout, saves db\probe\
+    python tools\cola_fetch.py run        full crawl (can take hours; rerun to resume)
+    python tools\cola_fetch.py update     last 60 days only (weekly)
+    python tools\cola_fetch.py status     progress
+
+Or run everything with `tools\crawl.bat run` (add `--all-classes` to include every spirit).
+Windows flagged INCOMPLETE in the `windows` table were single days that still hit the cap.

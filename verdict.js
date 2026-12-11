@@ -17,7 +17,7 @@ function goals(c, U) {
   var gs = (c.goals || []).map(function (g) { return { label: g.label, ids: g.ids.slice() }; });
   var userCore = (U.extra[c.id] || []).filter(function (i) { return i.scope === 'core'; }).map(function (i) { return i.bid; });
   if (!gs.length) gs = [{ label: 'Core set', ids: its.filter(function (i) { return i.scope === 'core'; }).map(function (i) { return i.bid; }) }];
-  else if (userCore.length) gs[0].ids = gs[0].ids.concat(userCore);
+  else if (userCore.length) gs[0].ids = Array.from(new Set(gs[0].ids.concat(userCore)));
   return gs;
 }
 function st(U, id) { return (U.bottles[id] && U.bottles[id].s) || ''; }
@@ -27,10 +27,11 @@ function evaluate(b, U) {
     var it = items(c, U).filter(function (i) { return i.bid === b.id; })[0];
     if (!it) return;
     var status = (U.colls[c.id] && U.colls[c.id].status) || c.status || 'Watch';
-    var gs = goals(c, U), g = gs.filter(function (x) { return x.ids.indexOf(b.id) >= 0; })[0];
+    var gs = goals(c, U), g = gs[0]; /* primary goal only, as app.js: later goals are extensions */
+    var inPrimary = !!g && g.ids.indexOf(b.id) >= 0;
     var own = 0, tot = 0;
     if (g) { tot = g.ids.length; g.ids.forEach(function (id) { if (st(U, id) === 'own') own++; }); }
-    rows.push({ c: c, status: status, inGoal: !!g, goal: g, own: own, tot: tot, role: it.role });
+    rows.push({ c: c, status: status, inGoal: inPrimary, goal: g, own: own, tot: tot, role: it.role });
   });
   var s = st(U, b.id), v, why;
   var buy = rows.filter(function (r) { return r.status === 'Active' && r.inGoal; });

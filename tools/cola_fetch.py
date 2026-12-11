@@ -20,6 +20,11 @@ Standard library only. Source: https://www.ttbonline.gov/colasonline/publicSearc
 """
 import argparse, csv, datetime, http.cookiejar, io, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 from html.parser import HTMLParser
+import ssl
+try:                                   # use the Windows certificate store (fixes "unable to get local issuer certificate")
+    import truststore; truststore.inject_into_ssl()
+except Exception:
+    pass
 from db import connect, now, ROOT
 from import_cola_csv import save_row, key
 
@@ -116,7 +121,11 @@ class Client:
     def __init__(self, delay):
         self.delay = delay
         self.jar = http.cookiejar.CookieJar()
-        self.op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
+        hs = [urllib.request.HTTPCookieProcessor(self.jar)]
+        if os.environ.get('COLA_INSECURE') == '1':     # last resort only; TTB data is public, nothing secret is sent
+            ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+            hs.append(urllib.request.HTTPSHandler(context=ctx))
+        self.op = urllib.request.build_opener(*hs)
         self.op.addheaders = [('User-Agent', UA), ('Accept', 'text/html,text/csv,*/*')]
         self.last = 0.0
         self.n = 0
@@ -371,7 +380,7 @@ def main():
     if a.cmd == 'status': return status(connect())
     if a.cmd == 'probe':
         try: return probe(a)
-        except Down as e: sys.exit('TTB is not answering: %s' % e)
+        except Down as e: sys.exit('TTB is not answering: %s\nIf this is a certificate error: py -m pip install truststore' % e)
     if a.cmd == 'update': return run(a, only_after=datetime.date.today() - datetime.timedelta(days=60))
     return run(a)
 

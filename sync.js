@@ -34,7 +34,7 @@ function bottleRow(o) {
 }
 function collObj(o) { return { status: STATUSES.indexOf(o && o.status) >= 0 ? o.status : null, note: String((o && o.note) || '') }; }
 function settingsObj(U) {
-  return { custom_colls: U.customColls || [], custom_bottles: U.customBottles || [], extra: U.extra || {}, budget: Number(U.budget) || 0 };
+  return { custom_colls: U.customColls || [], custom_bottles: U.customBottles || [], extra: U.extra || {}, edits: U.cedits || {}, budget: Number(U.budget) || 0 };
 }
 if (typeof module === 'object' && module.exports) module.exports = { canon: canon, plan: plan, bottleRow: bottleRow, collObj: collObj, settingsObj: settingsObj };
 
@@ -87,7 +87,7 @@ async function reconcile() {
     var q = await Promise.all([
       sb.from('user_bottles').select('user_id,bottle_id,data').eq('household_id', h),
       sb.from('household_colls').select('coll_id,status,note').eq('household_id', h),
-      sb.from('household_settings').select('custom_colls,custom_bottles,extra,budget').eq('household_id', h).maybeSingle(),
+      sb.from('household_settings').select('custom_colls,custom_bottles,extra,edits,budget').eq('household_id', h).maybeSingle(),
       sb.from('members').select('user_id,role,display_name').eq('household_id', h)
     ]);
     q.forEach(function (x) { if (x.error) throw x.error; });
@@ -109,7 +109,7 @@ async function reconcile() {
     var lsS = canon(settingsObj(U));
     if (!(lsS === canon(settingsObj({})) && sh.s.s === undefined)) ls.s = lsS; /* untouched defaults never overwrite the household's settings */
     q[1].data.forEach(function (r) { cs['c:' + r.coll_id] = canon({ status: r.status, note: r.note }); csRows['c:' + r.coll_id] = r; });
-    if (q[2].data) cs.s = canon(settingsObj({ customColls: q[2].data.custom_colls, customBottles: q[2].data.custom_bottles, extra: q[2].data.extra, budget: q[2].data.budget }));
+    if (q[2].data) cs.s = canon(settingsObj({ customColls: q[2].data.custom_colls, customBottles: q[2].data.custom_bottles, extra: q[2].data.extra, cedits: q[2].data.edits, budget: q[2].data.budget }));
     var ps = plan(ls, sh.s, cs);
 
     /* apply pulls to a copy of the local data */
@@ -117,7 +117,7 @@ async function reconcile() {
       var nu = JSON.parse(JSON.stringify(U));
       pb.pull.forEach(function (id) { nu.bottles = nu.bottles || {}; nu.bottles[id] = cbRows[id]; });
       ps.pull.forEach(function (k) {
-        if (k === 's') { var s = q[2].data; nu.customColls = s.custom_colls; nu.customBottles = s.custom_bottles; nu.extra = s.extra; nu.budget = Number(s.budget) || 0; }
+        if (k === 's') { var s = q[2].data; nu.customColls = s.custom_colls; nu.customBottles = s.custom_bottles; nu.extra = s.extra; nu.cedits = s.edits || {}; nu.budget = Number(s.budget) || 0; }
         else { var r = csRows[k], id = k.slice(2); nu.colls = nu.colls || {}; nu.colls[id] = r.status ? { status: r.status, note: r.note } : { note: r.note }; }
       });
       A.replace(nu);

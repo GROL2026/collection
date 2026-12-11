@@ -52,6 +52,19 @@ function rebuild() {
   allColls().forEach(function (c) { items(c).forEach(function (i) { if (!INC.has(i.bid)) INC.set(i.bid, new Set()); INC.get(i.bid).add(c.id); }); });
 }
 function bs(id) { return (U.bottles[id] && U.bottles[id].s) || ''; }
+/* Shared Have: a bottle counts as owned if you or anyone in your household owns it. Want stays personal. */
+var PO = null;
+function peerOwn() {
+  if (PO) return PO;
+  PO = {};
+  var S = window.CollectionSync, P = S && S.peers ? S.peers() : [];
+  P.forEach(function (p) { Object.keys(p.bottles || {}).forEach(function (id) { if (p.bottles[id] && p.bottles[id].s === 'own') (PO[id] = PO[id] || []).push(p.name); }); });
+  return PO;
+}
+function ownersOf(id) { return peerOwn()[id] || []; }
+function hasIt(id) { return bs(id) === 'own' || ownersOf(id).length > 0; }
+function ds(id) { return hasIt(id) ? 'own' : bs(id); }
+function ownerNote(id) { var o = ownersOf(id); return o.length ? '<div class="meta">' + (bs(id) === 'own' ? 'Also owned by ' : 'Owned by ') + esc(o.join(' and ')) + '</div>' : ''; }
 function cstatus(c) { return (U.colls[c.id] && U.colls[c.id].status) || c.status || 'Watch'; }
 function goalsOf(c) {
   var its = items(c);
@@ -68,7 +81,7 @@ function goalsOf(c) {
 }
 function prog(ids) {
   var own = 0, want = 0;
-  ids.forEach(function (id) { var s = bs(id); if (s === 'own') own++; else if (s === 'want') want++; });
+  ids.forEach(function (id) { var s = ds(id); if (s === 'own') own++; else if (s === 'want') want++; });
   var t = ids.length;
   return { own: own, want: want, total: t, pct: t ? Math.round(100 * own / t) : 0, done: t > 0 && own === t };
 }
@@ -125,10 +138,12 @@ function viewDash() {
   setNav('dash');
   var colls = allColls();
   var act = colls.filter(function (c) { return cstatus(c) === 'Active'; });
-  var ownN = 0, wantN = 0;
-  Object.keys(U.bottles).forEach(function (k) { var s = U.bottles[k].s; if (s === 'own') ownN++; else if (s === 'want') wantN++; });
+  var ownN = 0, wantN = 0, seen = {};
+  Object.keys(U.bottles).forEach(function (k) { var s = U.bottles[k].s; if (s === 'own') { ownN++; seen[k] = 1; } else if (s === 'want' && !hasIt(k)) wantN++; });
+  Object.keys(peerOwn()).forEach(function (k) { if (!seen[k]) ownN++; });
+  var shared = Object.keys(peerOwn()).length > 0 || (window.CollectionSync && window.CollectionSync.peers && window.CollectionSync.peers().length > 0);
   var h = '<h1>Dashboard</h1><div class="stats">' +
-    '<div class="card stat">' + ownN + '<small>bottles owned</small></div><div class="card stat">' + wantN + '<small>on wishlist</small></div>' +
+    '<div class="card stat">' + ownN + '<small>' + (shared ? 'bottles owned (household)' : 'bottles owned') + '</small></div><div class="card stat">' + wantN + '<small>on wishlist</small></div>' +
     '<div class="card stat">' + act.length + '<small>active collections</small></div><div class="card stat">' + colls.length + '<small>collections</small></div></div>';
   if (act.length > 5) h += '<p class="tag warn" style="margin:.4rem 0">You have ' + act.length + ' active collections. The handbook suggests no more than three to five funded at once.</p>';
   if (U.budget > 0) {
@@ -139,7 +154,7 @@ function viewDash() {
   var next = [];
   act.sort(sortColls).forEach(function (c) {
     var g = goalsOf(c)[0];
-    var miss = g.ids.filter(function (id) { return bs(id) !== 'own'; });
+    var miss = g.ids.filter(function (id) { return !hasIt(id); });
     if (miss.length) next.push({ c: c, miss: miss });
   });
   if (next.length) {
@@ -161,8 +176,8 @@ function viewDash() {
 }
 function miniItem(id) {
   var b = BM.get(id); if (!b) return '';
-  var s = bs(id);
-  return '<div class="res"><div><span class="nm">' + esc(b.name) + '</span><div class="meta">' + esc(bmeta(b)) + '</div></div>' + togglesHtml(id, s) + '</div>';
+  var s = ds(id);
+  return '<div class="res"><div><span class="nm">' + esc(b.name) + '</span><div class="meta">' + esc(bmeta(b)) + '</div>' + ownerNote(id) + '</div>' + togglesHtml(id, s) + '</div>';
 }
 function togglesHtml(id, s) {
   return '<div class="row" style="flex-wrap:nowrap"><button class="tg own' + (s === 'own' ? ' on' : '') + '" data-act="own" data-b="' + esc(id) + '">Have</button><button class="tg want' + (s === 'want' ? ' on' : '') + '" data-act="want" data-b="' + esc(id) + '">Want</button></div>';
@@ -175,10 +190,11 @@ function alsoHtml(id, curC) {
 }
 function itemRow(i, c) {
   var b = BM.get(i.bid); if (!b) return '';
-  var s = bs(i.bid), d = U.bottles[i.bid] || {};
+  var s = ds(i.bid), d = U.bottles[i.bid] || {};
   var extra = '';
   if (s === 'want' && (d.max || d.pri)) extra = '<div class="meta">' + (d.pri ? 'Priority ' + ['', 'High', 'Medium', 'Low'][d.pri] : '') + (d.max ? ' · max all-in ' + money(d.max) : '') + '</div>';
   if (s === 'own' && (d.cost || d.date || d.loc)) extra = '<div class="meta">' + [d.date, d.cost ? 'paid ' + money(d.cost) : '', d.loc].filter(Boolean).map(esc).join(' · ') + '</div>';
+  extra += ownerNote(i.bid);
   var note = [i.note, b.note].filter(Boolean)[0];
   return '<div class="item ' + s + '">' + '<div class="tgs"><button class="tg own' + (s === 'own' ? ' on' : '') + '" data-act="own" data-b="' + esc(i.bid) + '">Have</button><button class="tg want' + (s === 'want' ? ' on' : '') + '" data-act="want" data-b="' + esc(i.bid) + '">Want</button></div>' +
     '<div><div class="nm">' + esc(b.name) + '<span class="role">' + esc(i.role) + '</span>' + (i.user ? '<span class="role">added</span>' : '') + '</div><div class="meta">' + esc(bmeta(b)) + '</div>' +
@@ -281,7 +297,7 @@ function catList() {
   list.slice(0, n).forEach(function (b) {
     var cnt = INC.get(b.id) ? INC.get(b.id).size : 0;
     h += '<div class="res"><div><span class="nm">' + esc(b.name) + '</span>' + (cnt ? '<span class="tag">' + cnt + ' collection' + (cnt > 1 ? 's' : '') + '</span>' : '') + '<div class="meta">' + esc(bmeta(b)) + '</div></div>' +
-      '<div class="row" style="flex-wrap:nowrap">' + togglesHtml(b.id, bs(b.id)) + '<button class="ghost" data-act="add-to-coll" data-b="' + esc(b.id) + '" title="Add to a collection">+ Coll.</button></div></div>';
+      '<div class="row" style="flex-wrap:nowrap">' + togglesHtml(b.id, ds(b.id)) + '<button class="ghost" data-act="add-to-coll" data-b="' + esc(b.id) + '" title="Add to a collection">+ Coll.</button></div></div>';
   });
   if (list.length > n) h += '<p><button data-act="more">Show more</button></p>';
   if (!list.length) h = '<div class="empty">No bottles match. <button data-act="new-bottle">Create a new bottle</button></div>';
@@ -320,6 +336,7 @@ function viewSettings() {
 
 /* ---------- routing ---------- */
 function render() {
+  PO = null;
   var y = window.scrollY, h = location.hash.slice(1) || '/', p = h.split('/'), html;
   if (p[1] === 'c') html = viewColl(decodeURIComponent(p[2] || ''));
   else if (p[1] === 'wishlist') html = viewWish();
@@ -330,6 +347,12 @@ function render() {
   window.scrollTo(0, y);
 }
 window.addEventListener('hashchange', function () { window.scrollTo(0, 0); render(); });
+window.addEventListener('collection:synced', function () {
+  var d = $('#dlg'), ae = document.activeElement;
+  if ((d && d.open) || (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))) { PO = null; return; }
+  if (/^#\/(buy|settings)/.test(location.hash)) { PO = null; return; }
+  render();
+});
 
 /* ---------- actions ---------- */
 function toggle(id, s) {
@@ -457,6 +480,7 @@ function download(name, type, text) {
 document.addEventListener('click', function (e) {
   var t = e.target.closest('[data-act]'); if (!t) return;
   var a = t.dataset.act, b = t.dataset.b, c = t.dataset.c;
+  if (a === 'own' && bs(b) !== 'own' && ownersOf(b).length) { toast(ownersOf(b).join(' and ') + ' already has this bottle. It counts for you both.'); return; }
   if (a === 'own' || a === 'want') { toggle(b, a); render(); if ($('#dlg').open) { /* keep */ } if ($('#catlist')) { $('#catlist').innerHTML = catList(); } return; }
   if (a === 'flt') { F[t.dataset.k] = t.dataset.v; var y = window.scrollY; render(); window.scrollTo(0, y); return; }
   if (a === 'edit-b') return bottleDlg(b);

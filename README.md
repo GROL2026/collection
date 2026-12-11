@@ -35,3 +35,6 @@ priority, watch for, tip, summary), goals (rename, add, delete, which bottles co
 and bottles can be removed. Handbook collections can be hidden and restored from Settings, and reset to the Handbook
 version from Edit collection. Edits to Handbook collections are stored as an overlay (`cedits`), so fields you did not
 change keep following the Handbook. Custom collections are edited in place. Edits sync with the household.
+
+## Welcome screen and help
+- `help.js` / `help.css`: a welcome screen on first visit (remembered in this browser; open it again from Help, or add `?welcome` to the address) and a Help panel from the **?** button in the top bar or **F1**. Esc closes both.

@@ -60,3 +60,8 @@ dialog#helpdlg::backdrop{background:rgba(10,8,6,.62)}
 kbd{font:600 .82rem ui-monospace,Consolas,monospace;background:var(--card2);border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:.05rem .4rem}
 .hp-foot{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;padding:.7rem 1.2rem;border-top:1px solid var(--line);color:var(--muted);font-size:.9rem}
 .hp-foot button{background:none;border:0;color:var(--amber);cursor:pointer;font:inherit;text-decoration:underline;text-underline-offset:.2em;padding:.2rem}
+
+/* password links in the sync panel */
+.linkbtn{background:none;border:0;padding:0;color:var(--amber);cursor:pointer;font:inherit;text-decoration:underline;text-underline-offset:.2em}
+.pwbox summary{cursor:pointer;color:var(--muted)}
+.pwbox[open] summary{color:var(--text);margin-bottom:.4rem}

@@ -84,7 +84,8 @@
       '<p>You can hide a Handbook collection. Restore it from <b>Settings</b>. <b>Reset to Handbook</b> undoes your changes to one collection.</p>'],
     ['Share with your household', false,
       '<p>Use the sync button in the top bar to sign in. One person creates the household and makes an invite code. The other person signs in, picks <b>Join</b>, and enters the code.</p>' +
-      '<p>After that, each of you keeps your own Have and Want, and you can see each other\'s. Edits to collections are shared. The app still works offline and syncs when it can.</p>'],
+      '<p>After that, each of you keeps your own Have and Want, and you can see each other\'s. Edits to collections are shared. The app still works offline and syncs when it can.</p>' +
+      '<p><b>Passwords.</b> Signed in, open the sync panel and choose <b>Change password</b>. If you forgot it, choose <b>Forgot your password?</b> on the sign-in panel, then open the emailed link in the same browser.</p>'],
     ['Back up your data', false,
       '<p>Without signing in, your data lives in this browser only. Open <b>Settings</b> and choose <b>Export backup</b> to save a copy. You can import it on another device.</p>'],
     ['Keyboard', false,
@@ -123,7 +124,7 @@
       if (e.key === 'F1' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); toggleHelp(); }
     });
     var force = /[?&]welcome\b/.test(location.search);
-    if (force || !seen()) openSplash();
+    if ((force || !seen()) && !window.__recovering) openSplash();
   }
   window.CollectionHelp = { openHelp: openHelp, openSplash: openSplash };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();

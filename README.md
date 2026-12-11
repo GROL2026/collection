@@ -38,3 +38,9 @@ change keep following the Handbook. Custom collections are edited in place. Edit
 
 ## Welcome screen and help
 - `help.js` / `help.css`: a welcome screen on first visit (remembered in this browser; open it again from Help, or add `?welcome` to the address) and a Help panel from the **?** button in the top bar or **F1**. Esc closes both.
+
+## Passwords
+Signed in: sync panel, **Change password** (10+ characters). Signed out: **Forgot your password?** sends a reset link
+(PKCE flow; the link must be opened in the same browser that asked for it, and lands on the site with `?code=`, which
+`sync.js` exchanges for a session and then asks for the new password). Reset emails go through Supabase's built-in mailer,
+which only delivers to project members until a custom SMTP sender is set up (Supabase dashboard > Authentication > SMTP).

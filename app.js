@@ -22,7 +22,7 @@ function loadU() {
   try { var o = JSON.parse(localStorage.getItem(KEY)); if (o && o.v === 1) return Object.assign(blankU(), o); } catch (e) {}
   return blankU();
 }
-function save() { try { localStorage.setItem(KEY, JSON.stringify(U)); } catch (e) { toast('Could not save - browser storage is blocked.'); } }
+function save() { try { localStorage.setItem(KEY, JSON.stringify(U)); } catch (e) { toast('Could not save - browser storage is blocked.'); } try { window.dispatchEvent(new Event('collection:saved')); } catch (e) {} }
 
 function allColls() { return CAT.colls.concat(U.customColls); }
 function items(c) {
@@ -455,6 +455,18 @@ document.addEventListener('change', function (e) {
     r.readAsText(t.files[0]);
   }
 });
+
+/* ---------- hooks for sync.js (optional; the app works without it) ---------- */
+window.CollectionApp = {
+  getU: function () { return U; },
+  replace: function (o) {
+    U = Object.assign(blankU(), o);
+    try { localStorage.setItem(KEY, JSON.stringify(U)); } catch (e) {}
+    rebuild();
+    var ae = document.activeElement;
+    if (!$('#dlg').open && !(ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))) render();
+  }
+};
 
 /* ---------- start ---------- */
 Promise.all([fetch('data/bottles.json'), fetch('data/collections.json')]).then(function (rs) { return Promise.all(rs.map(function (r) { if (!r.ok) throw new Error(r.url); return r.json(); })); })

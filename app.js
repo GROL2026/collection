@@ -1,0 +1,463 @@
+(function () {
+'use strict';
+var KEY = 'collection.fairclouds.v1';
+var STATUSES = ['Active', 'Watch', 'Paused', 'Complete', 'Archive'];
+var PHASES = { 1: 'Foundation', 2: 'Diversify', 3: 'Premium', 4: 'Prestige' };
+var CATS = { bourbon: 'Bourbon', rye: 'Rye', 'wheat-whiskey': 'Wheat whiskey', 'corn-whiskey': 'Corn whiskey', malt: 'Malt', blend: 'Blend', 'american-whiskey': 'American whiskey', accessory: 'Accessory', other: 'Other' };
+var $ = function (s, e) { return (e || document).querySelector(s); };
+var $$ = function (s, e) { return Array.prototype.slice.call((e || document).querySelectorAll(s)); };
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function money(n) { return n || n === 0 ? '$' + Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 }) : ''; }
+function today() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+
+var CAT = { bottles: [], colls: [], edition: '' };
+var U = loadU();
+var BM, CM, INC;
+var F = { grp: 'all', status: 'all', q: '' };
+var CATQ = { q: '', prod: '', cat: '', n: 100 };
+var WF = { active: false };
+
+function blankU() { return { v: 1, bottles: {}, colls: {}, customBottles: [], customColls: [], extra: {}, budget: 0 }; }
+function loadU() {
+  try { var o = JSON.parse(localStorage.getItem(KEY)); if (o && o.v === 1) return Object.assign(blankU(), o); } catch (e) {}
+  return blankU();
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(U)); } catch (e) { toast('Could not save - browser storage is blocked.'); } }
+
+function allColls() { return CAT.colls.concat(U.customColls); }
+function items(c) {
+  var ex = (U.extra[c.id] || []).map(function (e) { return Object.assign({}, e, { user: true }); });
+  return (c.items || []).concat(ex);
+}
+function rebuild() {
+  BM = new Map(); CAT.bottles.forEach(function (b) { BM.set(b.id, b); }); U.customBottles.forEach(function (b) { BM.set(b.id, b); });
+  CM = new Map(); allColls().forEach(function (c) { CM.set(c.id, c); });
+  INC = new Map();
+  allColls().forEach(function (c) { items(c).forEach(function (i) { if (!INC.has(i.bid)) INC.set(i.bid, new Set()); INC.get(i.bid).add(c.id); }); });
+}
+function bs(id) { return (U.bottles[id] && U.bottles[id].s) || ''; }
+function cstatus(c) { return (U.colls[c.id] && U.colls[c.id].status) || c.status || 'Watch'; }
+function goalsOf(c) {
+  var its = items(c);
+  var userCore = its.filter(function (i) { return i.user && i.scope === 'core'; }).map(function (i) { return i.bid; });
+  var gs = (c.goals || []).map(function (g) { return { label: g.label, ids: g.ids.slice() }; });
+  if (!gs.length) {
+    var ids = its.filter(function (i) { return i.scope === 'core'; }).map(function (i) { return i.bid; });
+    gs = [{ label: 'Core set', ids: ids }];
+  } else if (userCore.length) {
+    gs[0].ids = Array.from(new Set(gs[0].ids.concat(userCore)));
+  }
+  return gs;
+}
+function prog(ids) {
+  var own = 0, want = 0;
+  ids.forEach(function (id) { var s = bs(id); if (s === 'own') own++; else if (s === 'want') want++; });
+  var t = ids.length;
+  return { own: own, want: want, total: t, pct: t ? Math.round(100 * own / t) : 0, done: t > 0 && own === t };
+}
+function bmeta(b) {
+  var m = [];
+  if (b.proof) m.push(b.proof + ' proof');
+  if (b.age) m.push(b.age);
+  if (b.year) m.push(String(b.year));
+  if (b.cat && b.cat !== 'bourbon') m.push(CATS[b.cat] || b.cat);
+  m.push(b.producer);
+  return m.join(' · ');
+}
+
+/* ---------- toast / dialog ---------- */
+var tt;
+function toast(m) { var t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(function () { t.classList.remove('show'); }, 2600); }
+function openDlg(html) { var d = $('#dlg'); d.innerHTML = html; if (!d.open) d.showModal(); }
+function closeDlg() { var d = $('#dlg'); if (d.open) d.close(); }
+
+/* ---------- views ---------- */
+function setNav(n) { $$('#nav a').forEach(function (a) { a.classList.toggle('on', a.dataset.nav === n); }); }
+function chips(list, cur, key) {
+  return '<div class="chips">' + list.map(function (x) { return '<button class="chip' + (cur === x[0] ? ' on' : '') + '" data-act="flt" data-k="' + key + '" data-v="' + esc(x[0]) + '">' + esc(x[1]) + '</button>'; }).join('') + '</div>';
+}
+function sortKey(c) { return [c.phase || 9, c.rank || c.annualRank || 99, c.name]; }
+function sortColls(a, b) {
+  var ka = sortKey(a), kb = sortKey(b);
+  if (a.custom !== b.custom) return a.custom ? 1 : -1;
+  if (ka[0] !== kb[0]) return ka[0] - kb[0];
+  if (ka[1] !== kb[1]) return ka[1] - kb[1];
+  return ka[2].localeCompare(kb[2]);
+}
+function collRow(c) {
+  var g = goalsOf(c)[0], p = prog(g.ids), st = cstatus(c);
+  var sub = [c.producer, c.kind].concat(c.phase ? ['Phase ' + c.phase + ' ' + PHASES[c.phase]] : []).filter(Boolean).join(' · ');
+  var ptxt = p.total ? p.own + ' of ' + p.total + (p.want ? ' · ' + p.want + ' wanted' : '') : 'No items yet';
+  return '<a class="crow" href="#/c/' + esc(c.id) + '"><div><div class="cname">' + esc(c.name) + '</div><div class="csub">' + esc(sub) + '</div></div>' +
+    '<div class="cprog"><div class="bar' + (p.done ? ' done' : '') + '"><i style="width:' + p.pct + '%"></i></div><div class="ptxt">' + esc(g.label) + ': ' + ptxt + '</div></div>' +
+    '<span class="pill ' + st + '">' + st + '</span></a>';
+}
+function dashList() {
+  var q = F.q.toLowerCase();
+  var list = allColls().filter(function (c) {
+    if (F.status !== 'all' && cstatus(c) !== F.status) return false;
+    if (F.grp === 'yours' && !c.custom) return false;
+    if (F.grp !== 'all' && F.grp !== 'yours' && c.group !== F.grp) return false;
+    if (q && (c.name + ' ' + c.producer + ' ' + c.kind).toLowerCase().indexOf(q) < 0) return false;
+    return true;
+  }).sort(sortColls);
+  if (!list.length) return '<div class="empty">No collections match.</div>';
+  return list.map(collRow).join('');
+}
+function viewDash() {
+  setNav('dash');
+  var colls = allColls();
+  var act = colls.filter(function (c) { return cstatus(c) === 'Active'; });
+  var ownN = 0, wantN = 0;
+  Object.keys(U.bottles).forEach(function (k) { var s = U.bottles[k].s; if (s === 'own') ownN++; else if (s === 'want') wantN++; });
+  var h = '<h1>Dashboard</h1><div class="stats">' +
+    '<div class="card stat">' + ownN + '<small>bottles owned</small></div><div class="card stat">' + wantN + '<small>on wishlist</small></div>' +
+    '<div class="card stat">' + act.length + '<small>active collections</small></div><div class="card stat">' + colls.length + '<small>collections</small></div></div>';
+  if (act.length > 5) h += '<p class="tag warn" style="margin:.4rem 0">You have ' + act.length + ' active collections. The handbook suggests no more than three to five funded at once.</p>';
+  if (U.budget > 0) {
+    var b = U.budget;
+    h += '<div class="card small"><b>Annual budget ' + money(b) + '</b> · Core sets and missing labels ' + money(b * .4) + ' · Premium limited ' + money(b * .3) + ' · Trophy reserve ' + money(b * .2) + ' · Storage/travel/fees ' + money(b * .1) + '</div>';
+  }
+  // next targets
+  var next = [];
+  act.sort(sortColls).forEach(function (c) {
+    var g = goalsOf(c)[0];
+    var miss = g.ids.filter(function (id) { return bs(id) !== 'own'; });
+    if (miss.length) next.push({ c: c, miss: miss });
+  });
+  if (next.length) {
+    h += '<h2>Next targets in active collections</h2>';
+    next.forEach(function (n) {
+      h += '<div class="card"><div class="row spread"><b><a href="#/c/' + esc(n.c.id) + '">' + esc(n.c.name) + '</a></b><span class="muted small">' + n.miss.length + ' missing</span></div>';
+      n.miss.slice(0, 5).forEach(function (id) { h += miniItem(id); });
+      if (n.miss.length > 5) h += '<p class="small"><a href="#/c/' + esc(n.c.id) + '">+ ' + (n.miss.length - 5) + ' more</a></p>';
+      h += '</div>';
+    });
+  } else if (!act.length) {
+    h += '<div class="empty" style="margin-top:1rem">No active collections. Open a collection and set it to Active to see its next targets here.</div>';
+  }
+  h += '<h2>All collections</h2><div class="row"><input id="dq" placeholder="Search collections" value="' + esc(F.q) + '" style="max-width:260px"><button class="primary" data-act="new-coll">+ New collection</button></div>';
+  h += chips([['all', 'All'], ['Core families', 'Core families'], ['Annual & limited series', 'Annual & limited'], ['Additional opportunities', 'Additional'], ['yours', 'Yours']], F.grp, 'grp');
+  h += chips([['all', 'Any status']].concat(STATUSES.map(function (s) { return [s, s]; })), F.status, 'status');
+  h += '<div id="dashlist">' + dashList() + '</div>';
+  return h;
+}
+function miniItem(id) {
+  var b = BM.get(id); if (!b) return '';
+  var s = bs(id);
+  return '<div class="res"><div><span class="nm">' + esc(b.name) + '</span><div class="meta">' + esc(bmeta(b)) + '</div></div>' + togglesHtml(id, s) + '</div>';
+}
+function togglesHtml(id, s) {
+  return '<div class="row" style="flex-wrap:nowrap"><button class="tg own' + (s === 'own' ? ' on' : '') + '" data-act="own" data-b="' + esc(id) + '">Have</button><button class="tg want' + (s === 'want' ? ' on' : '') + '" data-act="want" data-b="' + esc(id) + '">Want</button></div>';
+}
+function alsoHtml(id, curC) {
+  var set = INC.get(id); if (!set) return '';
+  var o = Array.from(set).filter(function (x) { return x !== curC && CM.get(x); });
+  if (!o.length) return '';
+  return '<div class="also">Also in: ' + o.map(function (x) { return '<a href="#/c/' + esc(x) + '">' + esc(CM.get(x).name) + '</a>'; }).join(', ') + '</div>';
+}
+function itemRow(i, c) {
+  var b = BM.get(i.bid); if (!b) return '';
+  var s = bs(i.bid), d = U.bottles[i.bid] || {};
+  var extra = '';
+  if (s === 'want' && (d.max || d.pri)) extra = '<div class="meta">' + (d.pri ? 'Priority ' + ['', 'High', 'Medium', 'Low'][d.pri] : '') + (d.max ? ' · max all-in ' + money(d.max) : '') + '</div>';
+  if (s === 'own' && (d.cost || d.date || d.loc)) extra = '<div class="meta">' + [d.date, d.cost ? 'paid ' + money(d.cost) : '', d.loc].filter(Boolean).map(esc).join(' · ') + '</div>';
+  var note = [i.note, b.note].filter(Boolean)[0];
+  return '<div class="item ' + s + '">' + '<div class="tgs"><button class="tg own' + (s === 'own' ? ' on' : '') + '" data-act="own" data-b="' + esc(i.bid) + '">Have</button><button class="tg want' + (s === 'want' ? ' on' : '') + '" data-act="want" data-b="' + esc(i.bid) + '">Want</button></div>' +
+    '<div><div class="nm">' + esc(b.name) + '<span class="role">' + esc(i.role) + '</span>' + (i.user ? '<span class="role">added</span>' : '') + '</div><div class="meta">' + esc(bmeta(b)) + '</div>' +
+    (note ? '<div class="note">' + esc(note) + '</div>' : '') + extra + alsoHtml(i.bid, c.id) + '</div>' +
+    '<div class="row" style="flex-wrap:nowrap"><button class="ghost" title="Details" data-act="edit-b" data-b="' + esc(i.bid) + '">Details</button>' +
+    (i.user ? '<button class="ghost danger" title="Remove from this collection" data-act="rm-item" data-c="' + esc(c.id) + '" data-b="' + esc(i.bid) + '">Remove</button>' : '') + '</div></div>';
+}
+function viewColl(id) {
+  var c = CM.get(id);
+  if (!c) return '<p>Collection not found. <a href="#/">Back to dashboard</a></p>';
+  setNav('dash');
+  var st = cstatus(c), gs = goalsOf(c), uc = U.colls[c.id] || {};
+  var h = '<div class="crumb"><a href="#/">&larr; Dashboard</a></div><h1>' + esc(c.name) + '</h1><div class="muted">' + esc([c.producer, c.kind].filter(Boolean).join(' · ')) + '</div>';
+  var ch = [];
+  if (c.rank) ch.push('Family rank #' + c.rank); if (c.annualRank) ch.push('Annual-series rank #' + c.annualRank);
+  if (c.appeal) ch.push('Appeal: ' + c.appeal); if (c.difficulty) ch.push('Difficulty: ' + c.difficulty);
+  if (c.target) ch.push('Target: ' + c.target); if (c.phase) ch.push('Phase ' + c.phase + ' ' + PHASES[c.phase]);
+  if (ch.length) h += '<div class="chips">' + ch.map(function (x) { return '<span class="tag">' + esc(x) + '</span>'; }).join('') + '</div>';
+  h += '<div class="row" style="margin:.6rem 0"><label style="margin:0">Status</label><select id="cst" data-c="' + esc(c.id) + '" style="width:auto">' +
+    STATUSES.map(function (s) { return '<option' + (s === st ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>' +
+    '<span class="muted small">Active = funded and seeking missing bottles · Watch = track releases · Complete = everything in scope owned · Paused · Archive</span></div>';
+  if (c.summary) h += '<p>' + esc(c.summary) + '</p>';
+  // goals
+  h += '<h2>Progress</h2>';
+  if (gs.every(function (g) { return !g.ids.length; })) h += '<div class="empty">No bottles yet. Use <b>Add bottle</b> below to build this collection.</div>';
+  else gs.forEach(function (g, ix) {
+    var p = prog(g.ids);
+    h += '<div class="goal"><div class="row spread"><span>' + (ix === 0 ? '<b>' + esc(g.label) + '</b>' : esc(g.label)) + '</span><span class="muted small">' + p.own + ' of ' + p.total + (p.want ? ' · ' + p.want + ' wanted' : '') + (p.done ? ' · complete' : '') + '</span></div><div class="bar' + (p.done ? ' done' : '') + '"><i style="width:' + p.pct + '%"></i></div></div>';
+  });
+  [['completion', 'Completion rule'], ['priority', 'Acquisition priority'], ['watch', 'Watch for'], ['guidance', 'Tip']].forEach(function (x) {
+    if (c[x[0]]) h += '<div class="ruleblock"><b>' + x[1] + '</b>' + esc(c[x[0]]) + '</div>';
+  });
+  if (c.related && c.related.length) {
+    var rel = c.related.filter(function (r) { return CM.get(r); });
+    if (rel.length) h += '<p class="small">Related: ' + rel.map(function (r) { return '<a href="#/c/' + esc(r) + '">' + esc(CM.get(r).name) + '</a>'; }).join(' · ') + '</p>';
+  }
+  // items
+  var its = items(c);
+  var sec = [['core', 'In the set'], ['ext', 'Extensions, archive and trophies'], ['opt', 'Optional'], ['open', 'Open-ended']];
+  h += '<div class="row spread" style="margin-top:1.2rem"><h2 style="margin:0">Bottles</h2><div class="row"><button class="primary" data-act="add-item" data-c="' + esc(c.id) + '">+ Add bottle</button><button data-act="new-bottle" data-c="' + esc(c.id) + '">New bottle</button></div></div>';
+  sec.forEach(function (s) {
+    var l = its.filter(function (i) { return i.scope === s[0]; });
+    if (!l.length) return;
+    h += '<h3 style="margin-top:1rem;color:var(--muted)">' + s[1] + ' (' + l.length + ')</h3>' + l.map(function (i) { return itemRow(i, c); }).join('');
+  });
+  h += '<h2>Your notes</h2><label style="margin-top:0">Cutoff, scope decisions, budget ceiling for this collection</label><textarea id="cnote" data-c="' + esc(c.id) + '">' + esc(uc.note || '') + '</textarea>';
+  if (c.custom) h += '<div class="row" style="margin-top:1rem"><button data-act="edit-coll" data-c="' + esc(c.id) + '">Edit collection</button><button class="danger" data-act="del-coll" data-c="' + esc(c.id) + '">Delete collection</button></div>';
+  return h;
+}
+function activeSet() {
+  var s = new Set();
+  allColls().forEach(function (c) { if (cstatus(c) === 'Active') items(c).forEach(function (i) { s.add(i.bid); }); });
+  return s;
+}
+function wishRows() {
+  var act = activeSet();
+  var list = Object.keys(U.bottles).filter(function (id) { return U.bottles[id].s === 'want' && BM.get(id); });
+  list.sort(function (a, b) { var pa = U.bottles[a].pri || 2, pb = U.bottles[b].pri || 2; return pa - pb || BM.get(a).name.localeCompare(BM.get(b).name); });
+  return list.map(function (id) { return { id: id, plan: act.has(id), inAny: INC.has(id) && INC.get(id).size > 0 }; });
+}
+function viewWish() {
+  setNav('wishlist');
+  var rows = wishRows();
+  var out = rows.filter(function (r) { return !r.plan; }).length;
+  var tot = rows.reduce(function (a, r) { return a + (Number(U.bottles[r.id].max) || 0); }, 0);
+  var h = '<h1>Wishlist</h1><p class="muted">' + rows.length + ' bottles' + (tot ? ' · combined max all-in ' + money(tot) : '') + '. Add bottles from the <a href="#/catalog">Catalog</a> or from any collection.</p>';
+  h += '<div class="row"><label style="margin:0"><input type="checkbox" id="wact"' + (WF.active ? ' checked' : '') + '> Only bottles in active collections</label><button data-act="csv">Export CSV</button></div>';
+  if (out) h += '<p class="small muted">' + out + ' wishlist bottle' + (out > 1 ? 's are' : ' is') + ' outside your active collections. The handbook\'s gap-closing rule: buy to fill a missing identity in an active set, meet a prestige objective, or replace a damaged bottle.</p>';
+  var shown = rows.filter(function (r) { return !WF.active || r.plan; });
+  if (!shown.length) return h + '<div class="empty" style="margin-top:1rem">Nothing here yet. Tap <b>Want</b> on any bottle.</div>';
+  var cur = null;
+  shown.forEach(function (r) {
+    var d = U.bottles[r.id], b = BM.get(r.id), pri = d.pri || 2;
+    if (pri !== cur) { cur = pri; h += '<h2>' + ['', 'High priority', 'Medium priority', 'Low priority'][pri] + '</h2>'; }
+    var cs = INC.get(r.id) ? Array.from(INC.get(r.id)).filter(function (x) { return CM.get(x); }) : [];
+    h += '<div class="item want"><div class="tgs"><button class="tg own" data-act="own" data-b="' + esc(r.id) + '">Have</button><button class="tg want on" data-act="want" data-b="' + esc(r.id) + '">Want</button></div>' +
+      '<div><div class="nm">' + esc(b.name) + (r.plan ? '<span class="tag good">active plan</span>' : (r.inAny ? '<span class="tag warn">not in an active collection</span>' : '<span class="tag warn">unplanned</span>')) + '</div><div class="meta">' + esc(bmeta(b)) + (d.max ? ' · max all-in ' + money(d.max) : '') + '</div>' +
+      (cs.length ? '<div class="also">' + cs.map(function (x) { return '<a href="#/c/' + esc(x) + '">' + esc(CM.get(x).name) + '</a> <span class="pill ' + cstatus(CM.get(x)) + '">' + cstatus(CM.get(x)) + '</span>'; }).join(' ') + '</div>' : '') +
+      (d.notes ? '<div class="note">' + esc(d.notes) + '</div>' : '') + '</div>' +
+      '<div class="row" style="flex-wrap:nowrap"><button class="ghost" data-act="edit-b" data-b="' + esc(r.id) + '">Details</button><button class="ghost" data-act="add-to-coll" data-b="' + esc(r.id) + '">+ Collection</button></div></div>';
+  });
+  return h;
+}
+function catResults(limit) {
+  var q = CATQ.q.toLowerCase().split(/\s+/).filter(Boolean);
+  var list = Array.from(BM.values()).filter(function (b) {
+    if (CATQ.prod && b.producer !== CATQ.prod) return false;
+    if (CATQ.cat && b.cat !== CATQ.cat) return false;
+    var hay = (b.name + ' ' + b.brand + ' ' + b.producer + ' ' + (b.note || '') + ' ' + (b.year || '')).toLowerCase();
+    return q.every(function (w) { return hay.indexOf(w) >= 0; });
+  }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+  return list;
+}
+function catList() {
+  var list = catResults(), n = CATQ.n;
+  var h = '<p class="muted small">' + list.length + ' bottle' + (list.length === 1 ? '' : 's') + '</p>';
+  list.slice(0, n).forEach(function (b) {
+    var cnt = INC.get(b.id) ? INC.get(b.id).size : 0;
+    h += '<div class="res"><div><span class="nm">' + esc(b.name) + '</span>' + (cnt ? '<span class="tag">' + cnt + ' collection' + (cnt > 1 ? 's' : '') + '</span>' : '') + '<div class="meta">' + esc(bmeta(b)) + '</div></div>' +
+      '<div class="row" style="flex-wrap:nowrap">' + togglesHtml(b.id, bs(b.id)) + '<button class="ghost" data-act="add-to-coll" data-b="' + esc(b.id) + '" title="Add to a collection">+ Coll.</button></div></div>';
+  });
+  if (list.length > n) h += '<p><button data-act="more">Show more</button></p>';
+  if (!list.length) h = '<div class="empty">No bottles match. <button data-act="new-bottle">Create a new bottle</button></div>';
+  return h;
+}
+function viewCatalog() {
+  setNav('catalog');
+  var prods = Array.from(new Set(Array.from(BM.values()).map(function (b) { return b.producer; }))).sort();
+  var cats = Array.from(new Set(Array.from(BM.values()).map(function (b) { return b.cat; }))).sort();
+  return '<h1>Catalog</h1><p class="muted">Every bottle known to the site. ' + BM.size + ' bottles. Tap <b>Want</b> to put one on the wishlist, <b>+ Coll.</b> to add it to a collection.</p>' +
+    '<div class="row"><input id="cq" placeholder="Search name, brand, producer, year" value="' + esc(CATQ.q) + '" style="flex:2;min-width:200px">' +
+    '<select id="cprod" style="flex:1;min-width:150px"><option value="">All producers</option>' + prods.map(function (p) { return '<option' + (p === CATQ.prod ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('') + '</select>' +
+    '<select id="ccat" style="flex:1;min-width:130px"><option value="">All types</option>' + cats.map(function (p) { return '<option value="' + esc(p) + '"' + (p === CATQ.cat ? ' selected' : '') + '>' + esc(CATS[p] || p) + '</option>'; }).join('') + '</select>' +
+    '<button data-act="new-bottle">+ New bottle</button></div><div id="catlist">' + catList() + '</div>';
+}
+function viewSettings() {
+  setNav('settings');
+  var b = U.budget || 0;
+  return '<h1>Settings</h1>' +
+    '<div class="card"><h3>Annual discretionary budget</h3><p class="muted small">Set a limit only after household obligations and savings are covered. The handbook\'s illustrative split: 40% core sets and missing labels, 30% premium limited releases, 20% trophy reserve, 10% storage/travel/fees.</p>' +
+    '<div class="row"><input id="bud" type="number" min="0" step="50" value="' + (b || '') + '" placeholder="e.g. 2500" style="max-width:160px"><button data-act="save-bud">Save</button></div></div>' +
+    '<div class="card"><h3>Back up / move your data</h3><p class="muted small">Your wishlist, ownership and custom collections live in this browser only. Export a backup now and then, or to move to another phone or computer.</p>' +
+    '<div class="row"><button class="primary" data-act="export">Export backup (JSON)</button><button data-act="csv">Export wishlist (CSV)</button><label class="btn" style="margin:0;cursor:pointer;color:var(--text)">Import backup<input id="imp" type="file" accept="application/json,.json" hidden></label></div></div>' +
+    '<div class="card"><h3>Reset</h3><p class="muted small">Removes everything you entered in this browser (ownership, wishlist, custom collections).</p><button class="danger" data-act="reset">Erase my data</button></div>' +
+    '<div class="card small muted">Catalog: ' + BM.size + ' bottles in ' + allColls().length + ' collections. Source for starter collections: ' + esc(CAT.edition) + '.</div>';
+}
+
+/* ---------- routing ---------- */
+function render() {
+  var y = window.scrollY, h = location.hash.slice(1) || '/', p = h.split('/'), html;
+  if (p[1] === 'c') html = viewColl(decodeURIComponent(p[2] || ''));
+  else if (p[1] === 'wishlist') html = viewWish();
+  else if (p[1] === 'catalog') html = viewCatalog();
+  else if (p[1] === 'settings') html = viewSettings();
+  else html = viewDash();
+  $('#app').innerHTML = html;
+  window.scrollTo(0, y);
+}
+window.addEventListener('hashchange', function () { window.scrollTo(0, 0); render(); });
+
+/* ---------- actions ---------- */
+function toggle(id, s) {
+  var o = U.bottles[id] || (U.bottles[id] = {});
+  o.s = o.s === s ? '' : s;
+  if (o.s === 'own' && !o.date) o.date = today();
+  if (o.s === 'want' && !o.pri) o.pri = 2;
+  save();
+}
+function fval(f, n) { var e = f.elements[n]; return e ? e.value.trim() : ''; }
+function bottleDlg(id) {
+  var b = BM.get(id), d = U.bottles[id] || {};
+  openDlg('<form data-form="bottle" data-b="' + esc(id) + '"><h3>' + esc(b.name) + '</h3><div class="meta">' + esc(bmeta(b)) + '</div>' +
+    '<label>Status</label><select name="s"><option value="">Not tracked</option><option value="want"' + (d.s === 'want' ? ' selected' : '') + '>Want</option><option value="own"' + (d.s === 'own' ? ' selected' : '') + '>Have</option></select>' +
+    '<div class="f2"><div><label>Priority</label><select name="pri">' + [[1, 'High'], [2, 'Medium'], [3, 'Low']].map(function (x) { return '<option value="' + x[0] + '"' + ((d.pri || 2) === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></div>' +
+    '<div><label>Max all-in price (bottle + tax + shipping + fees)</label><input name="max" type="number" min="0" step="1" value="' + esc(d.max || '') + '"></div></div>' +
+    '<label>Notes (store pick, batch code, proof, label details)</label><textarea name="notes">' + esc(d.notes || '') + '</textarea>' +
+    '<h3 style="margin-top:1rem">If you own it</h3><div class="f2"><div><label>Date acquired</label><input name="date" type="date" value="' + esc(d.date || '') + '"></div><div><label>All-in cost</label><input name="cost" type="number" min="0" step="0.01" value="' + esc(d.cost || '') + '"></div>' +
+    '<div><label>Source / receipt</label><input name="src" value="' + esc(d.src || '') + '"></div><div><label>Location (shelf code)</label><input name="loc" value="' + esc(d.loc || '') + '"></div></div>' +
+    '<label>Condition / packaging</label><input name="cond" value="' + esc(d.cond || '') + '" placeholder="Sealed, fill level, box, tube, certificate">' +
+    '<div class="dlgbtns"><button type="button" data-act="close">Cancel</button><button class="primary" type="submit">Save</button></div></form>');
+}
+function addToCollDlg(id) {
+  var b = BM.get(id);
+  var list = allColls().sort(function (a, b) { return a.name.localeCompare(b.name); });
+  openDlg('<form data-form="addcoll" data-b="' + esc(id) + '"><h3>Add to a collection</h3><div class="nm">' + esc(b.name) + '</div>' +
+    '<label>Collection</label><select name="c">' + list.map(function (c) { var inn = INC.get(id) && INC.get(id).has(c.id); return '<option value="' + esc(c.id) + '">' + esc(c.name) + (inn ? ' (already in)' : '') + '</option>'; }).join('') + '</select>' +
+    '<div class="f2"><div><label>Counts as</label><select name="scope"><option value="ext">Extension (does not change the core goal)</option><option value="core">Core (adds to the primary goal)</option><option value="opt">Optional</option></select></div><div><label>Role label</label><input name="role" value="Added"></div></div>' +
+    '<p class="muted small">One bottle can sit in many collections; ownership is tracked once.</p>' +
+    '<div class="dlgbtns"><button type="button" data-act="close">Cancel</button><button class="primary" type="submit">Add</button></div></form>');
+}
+function addItemDlg(cid) {
+  var c = CM.get(cid);
+  openDlg('<h3>Add a bottle to ' + esc(c.name) + '</h3><input id="aq" placeholder="Search the catalog" data-c="' + esc(cid) + '"><div class="results" id="ares"></div>' +
+    '<div class="row spread" style="margin-top:.8rem"><button data-act="new-bottle" data-c="' + esc(cid) + '">Bottle not listed? Create it</button><button data-act="close">Done</button></div>');
+  fillAdd(cid, '');
+  setTimeout(function () { var e = $('#aq'); if (e) e.focus(); }, 50);
+}
+function fillAdd(cid, q) {
+  var words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  var inC = new Set(items(CM.get(cid)).map(function (i) { return i.bid; }));
+  var list = Array.from(BM.values()).filter(function (b) { var hay = (b.name + ' ' + b.brand + ' ' + b.producer).toLowerCase(); return words.every(function (w) { return hay.indexOf(w) >= 0; }); })
+    .sort(function (a, b) { return a.name.localeCompare(b.name); });
+  var h = list.slice(0, 40).map(function (b) {
+    return '<div class="res"><div><span class="nm">' + esc(b.name) + '</span><div class="meta">' + esc(bmeta(b)) + '</div></div>' +
+      (inC.has(b.id) ? '<span class="muted small">in collection</span>' : '<button data-act="quick-add" data-c="' + esc(cid) + '" data-b="' + esc(b.id) + '">Add</button>') + '</div>';
+  }).join('');
+  if (list.length > 40) h += '<p class="muted small">Showing 40 of ' + list.length + '. Type to narrow.</p>';
+  $('#ares').innerHTML = h || '<div class="empty">No matches.</div>';
+}
+function addExtra(cid, bid, scope, role) {
+  var arr = U.extra[cid] || (U.extra[cid] = []);
+  if (arr.some(function (x) { return x.bid === bid; }) || (CM.get(cid).items || []).some(function (x) { return x.bid === bid; })) return false;
+  arr.push({ bid: bid, role: role || 'Added', scope: scope || 'ext', note: '' });
+  save(); rebuild(); return true;
+}
+function newBottleDlg(cid) {
+  openDlg('<form data-form="newbottle" data-c="' + esc(cid || '') + '"><h3>New bottle</h3><div class="f2"><div><label>Brand</label><input name="brand" required></div><div><label>Full name</label><input name="name" required></div>' +
+    '<div><label>Producer / distillery</label><input name="producer"></div><div><label>Type</label><select name="cat">' + Object.keys(CATS).map(function (k) { return '<option value="' + k + '">' + CATS[k] + '</option>'; }).join('') + '</select></div>' +
+    '<div><label>Proof</label><input name="proof" type="number" step="0.1"></div><div><label>Age statement</label><input name="age" placeholder="e.g. 12 Year"></div><div><label>Year / vintage</label><input name="year" type="number"></div></div>' +
+    '<label>Notes</label><textarea name="note"></textarea>' +
+    (cid ? '<label>Add to this collection as</label><select name="scope"><option value="ext">Extension</option><option value="core">Core</option><option value="opt">Optional</option></select>' : '') +
+    '<div class="dlgbtns"><button type="button" data-act="close">Cancel</button><button class="primary" type="submit">Create</button></div></form>');
+}
+function collDlg(cid) {
+  var c = cid ? CM.get(cid) : {};
+  openDlg('<form data-form="coll" data-c="' + esc(cid || '') + '"><h3>' + (cid ? 'Edit collection' : 'New collection') + '</h3>' +
+    '<label>Name</label><input name="name" required value="' + esc(c.name || '') + '">' +
+    '<div class="f2"><div><label>Producer / theme</label><input name="producer" value="' + esc(c.producer || '') + '"></div><div><label>Type (family, vertical, age ladder...)</label><input name="kind" value="' + esc(c.kind || '') + '"></div></div>' +
+    '<label>What is this collection?</label><textarea name="summary">' + esc(c.summary || '') + '</textarea>' +
+    '<label>Definition of done / cutoff</label><textarea name="completion">' + esc(c.completion || '') + '</textarea>' +
+    '<div class="dlgbtns"><button type="button" data-act="close">Cancel</button><button class="primary" type="submit">Save</button></div></form>');
+}
+function csv() {
+  var rows = [['Bottle', 'Brand', 'Producer', 'Proof', 'Age', 'Year', 'Priority', 'Max all-in', 'Collections', 'Notes']];
+  wishRows().forEach(function (r) {
+    var b = BM.get(r.id), d = U.bottles[r.id];
+    var cs = INC.get(r.id) ? Array.from(INC.get(r.id)).map(function (x) { return CM.get(x) ? CM.get(x).name : ''; }).join('; ') : '';
+    rows.push([b.name, b.brand, b.producer, b.proof || '', b.age || '', b.year || '', ['', 'High', 'Medium', 'Low'][d.pri || 2], d.max || '', cs, d.notes || '']);
+  });
+  download('wishlist.csv', 'text/csv', rows.map(function (r) { return r.map(function (v) { return '"' + String(v).replace(/"/g, '""') + '"'; }).join(','); }).join('\r\n'));
+}
+function download(name, type, text) {
+  var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: type })); a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+
+document.addEventListener('click', function (e) {
+  var t = e.target.closest('[data-act]'); if (!t) return;
+  var a = t.dataset.act, b = t.dataset.b, c = t.dataset.c;
+  if (a === 'own' || a === 'want') { toggle(b, a); render(); if ($('#dlg').open) { /* keep */ } if ($('#catlist')) { $('#catlist').innerHTML = catList(); } return; }
+  if (a === 'flt') { F[t.dataset.k] = t.dataset.v; var y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if (a === 'edit-b') return bottleDlg(b);
+  if (a === 'add-to-coll') return addToCollDlg(b);
+  if (a === 'add-item') return addItemDlg(c);
+  if (a === 'quick-add') { if (addExtra(c, b, 'ext', 'Added')) { toast('Added'); fillAdd(c, $('#aq').value); render(); } return; }
+  if (a === 'new-bottle') return newBottleDlg(c);
+  if (a === 'new-coll') return collDlg();
+  if (a === 'edit-coll') return collDlg(c);
+  if (a === 'close') return closeDlg();
+  if (a === 'more') { CATQ.n += 100; $('#catlist').innerHTML = catList(); return; }
+  if (a === 'rm-item') { U.extra[c] = (U.extra[c] || []).filter(function (x) { return x.bid !== b; }); save(); rebuild(); render(); return; }
+  if (a === 'del-coll') { if (confirm('Delete this collection? Bottles stay in the catalog and your wishlist.')) { U.customColls = U.customColls.filter(function (x) { return x.id !== c; }); delete U.extra[c]; delete U.colls[c]; save(); rebuild(); location.hash = '#/'; } return; }
+  if (a === 'save-bud') { U.budget = Number($('#bud').value) || 0; save(); toast('Saved'); return; }
+  if (a === 'export') return download('collection-backup-' + today() + '.json', 'application/json', JSON.stringify(U, null, 1));
+  if (a === 'csv') return csv();
+  if (a === 'reset') { if (confirm('Erase all your data in this browser? This cannot be undone.')) { U = blankU(); save(); rebuild(); toast('Erased'); render(); } return; }
+});
+document.addEventListener('submit', function (e) {
+  var f = e.target.closest('form[data-form]'); if (!f) return;
+  e.preventDefault();
+  var k = f.dataset.form;
+  if (k === 'bottle') {
+    var id = f.dataset.b, o = U.bottles[id] || (U.bottles[id] = {});
+    o.s = fval(f, 's'); o.pri = Number(fval(f, 'pri')) || 2; o.max = fval(f, 'max'); o.notes = fval(f, 'notes'); o.date = fval(f, 'date'); o.cost = fval(f, 'cost'); o.src = fval(f, 'src'); o.loc = fval(f, 'loc'); o.cond = fval(f, 'cond');
+    save(); closeDlg(); render(); toast('Saved');
+  } else if (k === 'addcoll') {
+    var ok = addExtra(fval(f, 'c'), f.dataset.b, fval(f, 'scope'), fval(f, 'role'));
+    closeDlg(); render(); toast(ok ? 'Added to collection' : 'Already in that collection');
+  } else if (k === 'newbottle') {
+    var nb = { id: 'u-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), brand: fval(f, 'brand'), name: fval(f, 'name'), producer: fval(f, 'producer') || fval(f, 'brand'), cat: fval(f, 'cat') || 'bourbon', custom: true };
+    if (fval(f, 'proof')) nb.proof = Number(fval(f, 'proof')); if (fval(f, 'age')) nb.age = fval(f, 'age'); if (fval(f, 'year')) nb.year = Number(fval(f, 'year')); if (fval(f, 'note')) nb.note = fval(f, 'note');
+    U.customBottles.push(nb); save(); rebuild();
+    if (f.dataset.c) addExtra(f.dataset.c, nb.id, fval(f, 'scope') || 'ext', 'Added');
+    closeDlg(); render(); toast('Bottle created');
+  } else if (k === 'coll') {
+    var cid = f.dataset.c;
+    if (cid) { var c = CM.get(cid); c.name = fval(f, 'name'); c.producer = fval(f, 'producer'); c.kind = fval(f, 'kind'); c.summary = fval(f, 'summary'); c.completion = fval(f, 'completion'); }
+    else { var nid = 'u-' + Date.now().toString(36); U.customColls.push({ id: nid, custom: true, name: fval(f, 'name'), producer: fval(f, 'producer'), kind: fval(f, 'kind') || 'Custom', group: 'Yours', summary: fval(f, 'summary'), completion: fval(f, 'completion'), items: [], goals: [], status: 'Watch', related: [] }); cid = nid; }
+    save(); rebuild(); closeDlg(); location.hash = '#/c/' + cid; render();
+  }
+});
+document.addEventListener('input', function (e) {
+  var t = e.target;
+  if (t.id === 'dq') { F.q = t.value; $('#dashlist').innerHTML = dashList(); }
+  else if (t.id === 'cq') { CATQ.q = t.value; CATQ.n = 100; $('#catlist').innerHTML = catList(); }
+  else if (t.id === 'aq') fillAdd(t.dataset.c, t.value);
+});
+document.addEventListener('change', function (e) {
+  var t = e.target;
+  if (t.id === 'cst') { var o = U.colls[t.dataset.c] || (U.colls[t.dataset.c] = {}); o.status = t.value; save(); toast('Status: ' + t.value); }
+  else if (t.id === 'cprod') { CATQ.prod = t.value; CATQ.n = 100; $('#catlist').innerHTML = catList(); }
+  else if (t.id === 'ccat') { CATQ.cat = t.value; CATQ.n = 100; $('#catlist').innerHTML = catList(); }
+  else if (t.id === 'wact') { WF.active = t.checked; render(); }
+  else if (t.id === 'cnote') { var o2 = U.colls[t.dataset.c] || (U.colls[t.dataset.c] = {}); o2.note = t.value; save(); toast('Note saved'); }
+  else if (t.id === 'imp' && t.files[0]) {
+    var r = new FileReader();
+    r.onload = function () {
+      try { var o3 = JSON.parse(r.result); if (!o3 || o3.v !== 1) throw 0; if (confirm('Replace your current data with this backup?')) { U = Object.assign(blankU(), o3); save(); rebuild(); render(); toast('Imported'); } }
+      catch (er) { toast('That file is not a valid backup.'); }
+    };
+    r.readAsText(t.files[0]);
+  }
+});
+
+/* ---------- start ---------- */
+Promise.all([fetch('data/bottles.json'), fetch('data/collections.json')]).then(function (rs) { return Promise.all(rs.map(function (r) { if (!r.ok) throw new Error(r.url); return r.json(); })); })
+  .then(function (d) { CAT.bottles = d[0]; CAT.colls = d[1].collections; CAT.edition = d[1].edition; rebuild(); render(); })
+  .catch(function (er) { $('#app').innerHTML = '<p>Could not load the catalog data (' + esc(er.message) + '). If you opened index.html from a folder, serve it with a web server instead (see README).</p>'; });
+})();

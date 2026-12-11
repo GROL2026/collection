@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Collection - bourbon wishlist and collection planner</title>
+<meta name="description" content="Plan bourbon collections, track what you have and what you want.">
+<meta name="theme-color" content="#14110e">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314110e'/%3E%3Cpath d='M11 5h10v4l-2 3v13a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2V12l-2-3z' fill='%23d9942b'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#/"><span class="logo" aria-hidden="true"></span><span>Collection</span></a>
+  <nav id="nav" aria-label="Main">
+    <a href="#/" data-nav="dash">Dashboard</a>
+    <a href="#/wishlist" data-nav="wishlist">Wishlist</a>
+    <a href="#/catalog" data-nav="catalog">Catalog</a>
+    <a href="#/settings" data-nav="settings">Settings</a>
+  </nav>
+</header>
+<main id="app" aria-live="polite"><p class="loading">Loading…</p></main>
+<footer class="foot">Starter collections follow <em>The Bourbon Collector's Handbook 2026</em> (Nov 25, 2026 edition). Your data is saved in this browser only - use Settings to export a backup.</footer>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status"></div>
+<script src="app.js"></script>
+</body>
+</html>

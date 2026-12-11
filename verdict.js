@@ -20,6 +20,9 @@ function goals(c, U) {
   else if (userCore.length) gs[0].ids = Array.from(new Set(gs[0].ids.concat(userCore)));
   return gs;
 }
+function peers() { var S = window.CollectionSync; return S && S.peers ? S.peers() : []; }
+function peersWith(id, state) { return peers().filter(function (p) { return p.bottles[id] && p.bottles[id].s === state; }).map(function (p) { return p.name; }); }
+function hown(U, id) { return st(U, id) === 'own' || peersWith(id, 'own').length > 0; }
 function st(U, id) { return (U.bottles[id] && U.bottles[id].s) || ''; }
 function evaluate(b, U) {
   var colls = D.colls.concat(U.customColls), rows = [];
@@ -30,13 +33,15 @@ function evaluate(b, U) {
     var gs = goals(c, U), g = gs[0]; /* primary goal only, as app.js: later goals are extensions */
     var inPrimary = !!g && g.ids.indexOf(b.id) >= 0;
     var own = 0, tot = 0;
-    if (g) { tot = g.ids.length; g.ids.forEach(function (id) { if (st(U, id) === 'own') own++; }); }
+    if (g) { tot = g.ids.length; g.ids.forEach(function (id) { if (hown(U, id)) own++; }); }
     rows.push({ c: c, status: status, inGoal: inPrimary, goal: g, own: own, tot: tot, role: it.role });
   });
   var s = st(U, b.id), v, why;
   var buy = rows.filter(function (r) { return r.status === 'Active' && r.inGoal; });
   var maybe = rows.filter(function (r) { return (r.status === 'Active' && !r.inGoal) || ((r.status === 'Watch' || r.status === 'Paused') && r.inGoal); });
+  var owners = peersWith(b.id, 'own');
   if (s === 'own') { v = 'pass'; why = 'You already own this bottle.'; }
+  else if (owners.length) { v = 'pass'; why = owners.join(' and ') + ' already own' + (owners.length > 1 ? '' : 's') + ' this bottle.'; }
   else if (buy.length) { v = 'buy'; why = 'It fills a missing slot in ' + buy.length + ' active collection' + (buy.length > 1 ? 's' : '') + '.'; }
   else if (maybe.length) { v = 'maybe'; why = 'It only helps an optional/extension part of an active collection, or a collection that is not Active.'; }
   else if (!rows.length) { v = 'pass'; why = 'It is not in any of your collections.'; }
@@ -57,6 +62,7 @@ function card(b, U) {
   var meta = [b.proof ? b.proof + ' proof' : '', b.age || '', b.year || '', b.producer].filter(Boolean).join(' · ');
   var h = '<div class="card vcard v-' + r.v + '"><div class="row spread"><div><div class="nm">' + esc(b.name) + '</div><div class="meta">' + esc(meta) + '</div></div><span class="vbadge">' + label + '</span></div>' +
     '<p>' + esc(r.why) + '</p>';
+  peers().forEach(function (p) { var ps = p.bottles[b.id] && p.bottles[b.id].s; if (ps) h += '<p class="small muted">' + esc(p.name) + (ps === 'own' ? ' owns it.' : ' has it on their wishlist.') + '</p>'; });
   if (r.s === 'want') h += '<p class="small muted">On your wishlist' + (d.max ? ' · max all-in ' + money(d.max) : '') + '.</p>';
   r.rows.sort(function (a, b2) { return (a.status === 'Active' ? 0 : 1) - (b2.status === 'Active' ? 0 : 1); });
   r.rows.forEach(function (x) {
@@ -90,6 +96,7 @@ var nav = $('#nav');
 if (nav) { var a = document.createElement('a'); a.href = '#/buy'; a.dataset.nav = 'buy'; a.textContent = 'Should I buy?'; nav.insertBefore(a, nav.children[1]); }
 document.addEventListener('input', function (e) { if (e.target.id === 'vq') { Q = e.target.value; $('#vres').innerHTML = results(); } });
 window.addEventListener('hashchange', show);
+window.addEventListener('collection:synced', function () { var r = $('#vres'); if (r) r.innerHTML = results(); });
 new MutationObserver(show).observe($('#app'), { childList: true });
 Promise.all([fetch('data/bottles.json'), fetch('data/collections.json')]).then(function (rs) { return Promise.all(rs.map(function (r) { return r.json(); })); })
   .then(function (d) { D = { bottles: d[0], colls: d[1].collections }; show(); });

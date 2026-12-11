@@ -27,3 +27,11 @@ notes, custom collections and budget are shared by the household. localStorage s
 so the site works offline and without signing in. "Erase my data" clears this browser only; signing in
 restores it from the cloud. The Supabase URL and publishable key in `sync.js` are public by design:
 row-level security on every table does the protecting.
+
+## Editing collections
+
+The Handbook collections are a starting point. Every collection can be edited: text (completion rule, acquisition
+priority, watch for, tip, summary), goals (rename, add, delete, which bottles count), each bottle's scope/role,
+and bottles can be removed. Handbook collections can be hidden and restored from Settings, and reset to the Handbook
+version from Edit collection. Edits to Handbook collections are stored as an overlay (`cedits`), so fields you did not
+change keep following the Handbook. Custom collections are edited in place. Edits sync with the household.

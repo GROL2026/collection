@@ -2,35 +2,23 @@
 'use strict';
 /* "Should I buy this?" view. Reads the same localStorage data as app.js and the catalog JSON. Route: #/buy */
 var KEY = 'collection.fairclouds.v1';
-var D = null, Q = '';
+var Q = '';
 var $ = function (s) { return document.querySelector(s); };
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function money(n) { return n ? '$' + Number(n).toLocaleString() : ''; }
-function loadU() {
-  var u = {};
-  try { u = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
-  return { bottles: u.bottles || {}, colls: u.colls || {}, customBottles: u.customBottles || [], customColls: u.customColls || [], extra: u.extra || {} };
-}
-function items(c, U) { return (c.items || []).concat(U.extra[c.id] || []); }
-function goals(c, U) {
-  var its = items(c, U);
-  var gs = (c.goals || []).map(function (g) { return { label: g.label, ids: g.ids.slice() }; });
-  var userCore = (U.extra[c.id] || []).filter(function (i) { return i.scope === 'core'; }).map(function (i) { return i.bid; });
-  if (!gs.length) gs = [{ label: 'Core set', ids: its.filter(function (i) { return i.scope === 'core'; }).map(function (i) { return i.bid; }) }];
-  else if (userCore.length) gs[0].ids = Array.from(new Set(gs[0].ids.concat(userCore)));
-  return gs;
-}
+var A = window.CollectionApp;
+function loadU() { return A.getU(); }
 function peers() { var S = window.CollectionSync; return S && S.peers ? S.peers() : []; }
 function peersWith(id, state) { return peers().filter(function (p) { return p.bottles[id] && p.bottles[id].s === state; }).map(function (p) { return p.name; }); }
 function hown(U, id) { return st(U, id) === 'own' || peersWith(id, 'own').length > 0; }
 function st(U, id) { return (U.bottles[id] && U.bottles[id].s) || ''; }
 function evaluate(b, U) {
-  var colls = D.colls.concat(U.customColls), rows = [];
+  var colls = A.colls(), rows = [];
   colls.forEach(function (c) {
-    var it = items(c, U).filter(function (i) { return i.bid === b.id; })[0];
+    var it = A.items(c).filter(function (i) { return i.bid === b.id; })[0];
     if (!it) return;
-    var status = (U.colls[c.id] && U.colls[c.id].status) || c.status || 'Watch';
-    var gs = goals(c, U), g = gs[0]; /* primary goal only, as app.js: later goals are extensions */
+    var status = A.status(c);
+    var gs = A.goalsOf(c), g = gs[0]; /* primary goal only, as app.js: later goals are extensions */
     var inPrimary = !!g && g.ids.indexOf(b.id) >= 0;
     var own = 0, tot = 0;
     if (g) { tot = g.ids.length; g.ids.forEach(function (id) { if (hown(U, id)) own++; }); }
@@ -51,7 +39,7 @@ function evaluate(b, U) {
 function search(U) {
   var words = Q.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return [];
-  return D.bottles.concat(U.customBottles).filter(function (b) {
+  return A.bottles().filter(function (b) {
     var hay = (b.name + ' ' + b.brand + ' ' + b.producer + ' ' + (b.year || '')).toLowerCase();
     return words.every(function (w) { return hay.indexOf(w) >= 0; });
   }).slice(0, 8);
@@ -82,7 +70,7 @@ function view() {
     '<input id="vq" placeholder="Search bottle name, brand, producer" value="' + esc(Q) + '" autocomplete="off"><div id="vres" style="margin-top:.8rem">' + results() + '</div></div>';
 }
 function show() {
-  if (location.hash !== '#/buy' || !D) return;
+  if (location.hash !== '#/buy' || !A.ready()) return;
   var app = $('#app');
   if (app.querySelector('[data-verdict]')) return;
   app.innerHTML = view();
@@ -98,6 +86,5 @@ document.addEventListener('input', function (e) { if (e.target.id === 'vq') { Q 
 window.addEventListener('hashchange', show);
 window.addEventListener('collection:synced', function () { var r = $('#vres'); if (r) r.innerHTML = results(); });
 new MutationObserver(show).observe($('#app'), { childList: true });
-Promise.all([fetch('data/bottles.json'), fetch('data/collections.json')]).then(function (rs) { return Promise.all(rs.map(function (r) { return r.json(); })); })
-  .then(function (d) { D = { bottles: d[0], colls: d[1].collections }; show(); });
+show();
 })();

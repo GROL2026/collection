@@ -44,3 +44,12 @@ Signed in: sync panel, **Change password** (10+ characters). Signed out: **Forgo
 (PKCE flow; the link must be opened in the same browser that asked for it, and lands on the site with `?code=`, which
 `sync.js` exchanges for a session and then asks for the new password). Reset emails go through Supabase's built-in mailer,
 which only delivers to project members until a custom SMTP sender is set up (Supabase dashboard > Authentication > SMTP).
+
+## TTB label registry (Step 2 data)
+
+`data/cola.json` holds ~22,700 domestic whiskey products (one per brand + product name) taken from the federal label approvals.
+It is loaded only when the Catalog, "Add bottle" or "Should I buy?" search is used. A registry bottle is copied into the household's
+own bottles (`customBottles`, which syncs) the first time you tap Have, Want or Add on it, so wishlists and collections never depend on
+this file staying the same. It shows what exists, not what is for sale: no price, proof or age.
+
+Rebuild after a crawl (from the `collection` working folder, not this repo): `py tools\export_cola.py`, then copy `data\cola.json` here.

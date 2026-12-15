@@ -14,8 +14,36 @@ var CAT = { bottles: [], colls: [], edition: '' };
 var U = loadU();
 var BM, CM, INC;
 var F = { grp: 'all', status: 'all', q: '' };
-var CATQ = { q: '', prod: '', cat: '', n: 100 };
+var CATQ = { q: '', prod: '', cat: '', n: 100, cola: true };
 var WF = { active: false };
+/* TTB label registry: ~20k domestic whiskey products, loaded on demand from data/cola.json. A bottle only enters your own data
+   (U.customBottles, which syncs to the household) when you act on it - see adopt(). */
+var COLA = { list: null, byId: null, loading: false, err: false, cbs: [], built: '', cats: [] };
+function loadCola(cb) {
+  if (COLA.list || COLA.err) { if (cb) cb(); return; }
+  if (cb) COLA.cbs.push(cb);
+  if (COLA.loading) return;
+  COLA.loading = true;
+  fetch('data/cola.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (d) {
+    var cats = {};
+    COLA.list = d.b.map(function (r) {
+      cats[r[3]] = 1;
+      return { id: r[0], name: r[1], brand: r[2], producer: r[2], cat: r[3], place: r[4], y1: r[5], y2: r[6], labels: r[7], src: 'cola', h: (r[1] + ' ' + r[2] + ' ' + r[4]).toLowerCase() };
+    });
+    COLA.byId = new Map(); COLA.list.forEach(function (b) { COLA.byId.set(b.id, b); });
+    COLA.built = d.built || ''; COLA.cats = Object.keys(cats);
+    COLA.loading = false; flushCola();
+  }).catch(function () { COLA.err = true; COLA.loading = false; try { toast('Could not load the label registry.'); } catch (e) {} flushCola(); });
+}
+function flushCola() { var f = COLA.cbs; COLA.cbs = []; f.forEach(function (cb) { try { cb(); } catch (e) {} }); }
+function colaReady() { return !!(COLA.list || COLA.err); }
+/* Copy a registry bottle into the household's own bottles the first time it is wanted, owned or added to a collection. */
+function adopt(id) {
+  if (!id || BM.has(id) || !COLA.byId || !COLA.byId.has(id)) return false;
+  var c = COLA.byId.get(id);
+  U.customBottles.push({ id: c.id, brand: c.brand, name: c.name, producer: c.brand, cat: c.cat, custom: true, src: 'cola', place: c.place, y1: c.y1, y2: c.y2, labels: c.labels });
+  rebuild(); save(); return true;
+}
 
 function blankU() { return { v: 1, bottles: {}, colls: {}, customBottles: [], customColls: [], extra: {}, budget: 0, cedits: {} }; }
 function loadU() {
@@ -87,6 +115,16 @@ function prog(ids) {
 }
 function bmeta(b) {
   var m = [];
+  if (b.src === 'cola') {
+    if (b.proof) m.push(b.proof + ' proof');
+    if (b.age) m.push(b.age);
+    if (b.year) m.push(String(b.year));
+    if (b.cat && b.cat !== 'bourbon') m.push(CATS[b.cat] || b.cat);
+    if (b.place) m.push(b.place);
+    if (b.producer && b.producer !== b.brand) m.push(b.producer);
+    if (b.y1) m.push('label approved ' + b.y1 + (b.y2 && b.y2 !== b.y1 ? '-' + b.y2 : '') + (b.labels > 1 ? ' (' + b.labels + ' labels)' : ''));
+    return m.join(' · ');
+  }
   if (b.proof) m.push(b.proof + ' proof');
   if (b.age) m.push(b.age);
   if (b.year) m.push(String(b.year));
@@ -281,37 +319,54 @@ function viewWish() {
   });
   return h;
 }
-function catResults(limit) {
+function hayOf(b) { return b.h || (b.name + ' ' + b.brand + ' ' + b.producer + ' ' + (b.note || '') + ' ' + (b.year || '')).toLowerCase(); }
+function catResults() {
   var q = CATQ.q.toLowerCase().split(/\s+/).filter(Boolean);
-  var list = Array.from(BM.values()).filter(function (b) {
+  function ok(b) {
     if (CATQ.prod && b.producer !== CATQ.prod) return false;
     if (CATQ.cat && b.cat !== CATQ.cat) return false;
-    var hay = (b.name + ' ' + b.brand + ' ' + b.producer + ' ' + (b.note || '') + ' ' + (b.year || '')).toLowerCase();
+    var hay = hayOf(b);
     return q.every(function (w) { return hay.indexOf(w) >= 0; });
-  }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+  }
+  var inReg = function (b) { return b.src === 'cola' && COLA.byId && COLA.byId.has(b.id); };
+  var list = Array.from(BM.values()).filter(function (b) { return !inReg(b) && ok(b); })
+    .sort(function (a, b) { return a.name.localeCompare(b.name); });
+  if (CATQ.cola && COLA.list && !CATQ.prod) {
+    COLA.list.forEach(function (c) { var b = BM.get(c.id) || c; if (ok(b)) list.push(b); });   /* registry list is pre-sorted; adopted ones keep their place */
+  }
   return list;
 }
 function catList() {
   var list = catResults(), n = CATQ.n;
-  var h = '<p class="muted small">' + list.length + ' bottle' + (list.length === 1 ? '' : 's') + '</p>';
+  var h = '<p class="muted small">' + list.length.toLocaleString() + ' bottle' + (list.length === 1 ? '' : 's') + '</p>';
+  if (CATQ.cola && !COLA.list && !COLA.err) h += '<p class="muted small">Loading the label registry...</p>';
   list.slice(0, n).forEach(function (b) {
     var cnt = INC.get(b.id) ? INC.get(b.id).size : 0;
-    h += '<div class="res"><div><span class="nm">' + esc(b.name) + '</span>' + (cnt ? '<span class="tag">' + cnt + ' collection' + (cnt > 1 ? 's' : '') + '</span>' : '') + '<div class="meta">' + esc(bmeta(b)) + '</div></div>' +
+    h += '<div class="res"><div><span class="nm">' + esc(b.name) + '</span>' + (cnt ? '<span class="tag">' + cnt + ' collection' + (cnt > 1 ? 's' : '') + '</span>' : '') + (b.src === 'cola' ? '<span class="tag">label registry</span>' : '') + '<div class="meta">' + esc(bmeta(b)) + '</div></div>' +
       '<div class="row" style="flex-wrap:nowrap">' + togglesHtml(b.id, ds(b.id)) + '<button class="ghost" data-act="add-to-coll" data-b="' + esc(b.id) + '" title="Add to a collection">+ Coll.</button></div></div>';
   });
   if (list.length > n) h += '<p><button data-act="more">Show more</button></p>';
-  if (!list.length) h = '<div class="empty">No bottles match. <button data-act="new-bottle">Create a new bottle</button></div>';
+  if (!list.length) h = '<div class="empty">No bottles match. <button data-act="new-bottle">Create a new bottle</button></div>' + (CATQ.cola && !COLA.list && !COLA.err ? '<p class="muted small">Loading the label registry...</p>' : '');
   return h;
 }
 function viewCatalog() {
   setNav('catalog');
   var prods = Array.from(new Set(Array.from(BM.values()).map(function (b) { return b.producer; }))).sort();
-  var cats = Array.from(new Set(Array.from(BM.values()).map(function (b) { return b.cat; }))).sort();
-  return '<h1>Catalog</h1><p class="muted">Every bottle known to the site. ' + BM.size + ' bottles. Tap <b>Want</b> to put one on the wishlist, <b>+ Coll.</b> to add it to a collection.</p>' +
+  var cats = Array.from(new Set(Array.from(BM.values()).map(function (b) { return b.cat; }).concat(CATQ.cola ? COLA.cats : []))).sort();
+  if (CATQ.cola && !colaReady()) loadCola(function () { if ($('#catlist')) catReady(); });   /* only while loading: catReady() re-renders this view */
+  return '<h1>Catalog</h1><p class="muted">' + BM.size + ' bottles from the Handbook and your own additions' + (CATQ.cola && COLA.list ? ', plus ' + COLA.list.length.toLocaleString() + ' domestic whiskey products from the TTB label registry' : '') + '. Tap <b>Want</b> to put one on the wishlist, <b>+ Coll.</b> to add it to a collection.</p>' +
     '<div class="row"><input id="cq" placeholder="Search name, brand, producer, year" value="' + esc(CATQ.q) + '" style="flex:2;min-width:200px">' +
     '<select id="cprod" style="flex:1;min-width:150px"><option value="">All producers</option>' + prods.map(function (p) { return '<option' + (p === CATQ.prod ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('') + '</select>' +
     '<select id="ccat" style="flex:1;min-width:130px"><option value="">All types</option>' + cats.map(function (p) { return '<option value="' + esc(p) + '"' + (p === CATQ.cat ? ' selected' : '') + '>' + esc(CATS[p] || p) + '</option>'; }).join('') + '</select>' +
-    '<button data-act="new-bottle">+ New bottle</button></div><div id="catlist">' + catList() + '</div>';
+    '<button data-act="new-bottle">+ New bottle</button></div>' +
+    '<label class="small" style="display:flex;gap:.5rem;align-items:center;margin:.3rem 0"><input type="checkbox" id="ccola" style="width:auto"' + (CATQ.cola ? ' checked' : '') + '> Include the TTB label registry (every federally approved domestic whiskey label since the 1990s; it shows what exists, not what is for sale)</label>' +
+    '<div id="catlist">' + catList() + '</div>';
+}
+/* the registry finished loading while the catalog is open: redraw once, keeping what was typed */
+function catReady() {
+  var ae = document.activeElement, id = ae && ae.id, pos = ae && ae.selectionStart;
+  render();
+  if (id === 'cq') { var e = $('#cq'); if (e) { e.focus(); try { e.setSelectionRange(pos, pos); } catch (x) {} } }
 }
 function hiddenCard() {
   var ids = Object.keys(U.cedits).filter(function (id) { return U.cedits[id].hidden; });
@@ -331,7 +386,7 @@ function viewSettings() {
     '<div class="card"><h3>Back up / move your data</h3><p class="muted small">Your wishlist, ownership and custom collections live in this browser only. Export a backup now and then, or to move to another phone or computer.</p>' +
     '<div class="row"><button class="primary" data-act="export">Export backup (JSON)</button><button data-act="csv">Export wishlist (CSV)</button><label class="btn" style="margin:0;cursor:pointer;color:var(--text)">Import backup<input id="imp" type="file" accept="application/json,.json" hidden></label></div></div>' +
     '<div class="card"><h3>Reset</h3><p class="muted small">Removes everything you entered in this browser (ownership, wishlist, custom collections).</p><button class="danger" data-act="reset">Erase my data</button></div>' +
-    '<div class="card small muted">Catalog: ' + BM.size + ' bottles in ' + allColls().length + ' collections. Source for starter collections: ' + esc(CAT.edition) + '.</div>';
+    '<div class="card small muted">Catalog: ' + BM.size + ' bottles in ' + allColls().length + ' collections. Source for starter collections: ' + esc(CAT.edition) + '.' + (COLA.list ? ' Label registry: ' + COLA.list.length.toLocaleString() + ' products (TTB data as of ' + esc(COLA.built) + ').' : '') + '</div>';
 }
 
 /* ---------- routing ---------- */
@@ -366,6 +421,9 @@ function fval(f, n) { var e = f.elements[n]; return e ? e.value.trim() : ''; }
 function bottleDlg(id) {
   var b = BM.get(id), d = U.bottles[id] || {};
   openDlg('<form data-form="bottle" data-b="' + esc(id) + '"><h3>' + esc(b.name) + '</h3><div class="meta">' + esc(bmeta(b)) + '</div>' +
+    (b.custom ? '<h3 style="margin-top:1rem">Bottle facts</h3><p class="muted small">Shared with your household. The label registry only records that a label exists, so fill these in as you learn them.</p>' +
+      '<div class="f2"><div><label>Proof</label><input name="proof" type="number" step="0.1" min="0" value="' + esc(b.proof || '') + '"></div><div><label>Age statement</label><input name="age" placeholder="e.g. 12 Year" value="' + esc(b.age || '') + '"></div>' +
+      '<div><label>Year / vintage</label><input name="year" type="number" value="' + esc(b.year || '') + '"></div><div><label>Producer / distillery</label><input name="producer" value="' + esc(b.producer || '') + '"></div></div><h3 style="margin-top:1rem">Your status</h3>' : '') +
     '<label>Status</label><select name="s"><option value="">Not tracked</option><option value="want"' + (d.s === 'want' ? ' selected' : '') + '>Want</option><option value="own"' + (d.s === 'own' ? ' selected' : '') + '>Have</option></select>' +
     '<div class="f2"><div><label>Priority</label><select name="pri">' + [[1, 'High'], [2, 'Medium'], [3, 'Low']].map(function (x) { return '<option value="' + x[0] + '"' + ((d.pri || 2) === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></div>' +
     '<div><label>Max all-in price (bottle + tax + shipping + fees)</label><input name="max" type="number" min="0" step="1" value="' + esc(d.max || '') + '"></div></div>' +
@@ -389,18 +447,22 @@ function addItemDlg(cid) {
   openDlg('<h3>Add a bottle to ' + esc(c.name) + '</h3><input id="aq" placeholder="Search the catalog" data-c="' + esc(cid) + '"><div class="results" id="ares"></div>' +
     '<div class="row spread" style="margin-top:.8rem"><button data-act="new-bottle" data-c="' + esc(cid) + '">Bottle not listed? Create it</button><button data-act="close">Done</button></div>');
   fillAdd(cid, '');
+  loadCola(function () { var e = $('#aq'); if (e) fillAdd(cid, e.value); });
   setTimeout(function () { var e = $('#aq'); if (e) e.focus(); }, 50);
 }
 function fillAdd(cid, q) {
   var words = q.toLowerCase().split(/\s+/).filter(Boolean);
   var inC = new Set(items(CM.get(cid)).map(function (i) { return i.bid; }));
-  var list = Array.from(BM.values()).filter(function (b) { var hay = (b.name + ' ' + b.brand + ' ' + b.producer).toLowerCase(); return words.every(function (w) { return hay.indexOf(w) >= 0; }); })
-    .sort(function (a, b) { return a.name.localeCompare(b.name); });
+  var match = function (b) { var hay = hayOf(b); return words.every(function (w) { return hay.indexOf(w) >= 0; }); };
+  var inReg = function (b) { return b.src === 'cola' && COLA.byId && COLA.byId.has(b.id); };
+  var list = Array.from(BM.values()).filter(function (b) { return !inReg(b) && match(b); }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+  if (COLA.list && words.length) COLA.list.forEach(function (c) { var b = BM.get(c.id) || c; if (match(b)) list.push(b); });
   var h = list.slice(0, 40).map(function (b) {
-    return '<div class="res"><div><span class="nm">' + esc(b.name) + '</span><div class="meta">' + esc(bmeta(b)) + '</div></div>' +
+    return '<div class="res"><div><span class="nm">' + esc(b.name) + '</span>' + (b.src === 'cola' ? '<span class="tag">label registry</span>' : '') + '<div class="meta">' + esc(bmeta(b)) + '</div></div>' +
       (inC.has(b.id) ? '<span class="muted small">in collection</span>' : '<button data-act="quick-add" data-c="' + esc(cid) + '" data-b="' + esc(b.id) + '">Add</button>') + '</div>';
   }).join('');
-  if (list.length > 40) h += '<p class="muted small">Showing 40 of ' + list.length + '. Type to narrow.</p>';
+  if (list.length > 40) h += '<p class="muted small">Showing 40 of ' + list.length.toLocaleString() + '. Type to narrow.</p>';
+  if (words.length && !COLA.list && !COLA.err) h += '<p class="muted small">Loading the label registry...</p>';
   $('#ares').innerHTML = h || '<div class="empty">No matches.</div>';
 }
 function primaryAdd(cid, bid) {
@@ -480,6 +542,7 @@ function download(name, type, text) {
 document.addEventListener('click', function (e) {
   var t = e.target.closest('[data-act]'); if (!t) return;
   var a = t.dataset.act, b = t.dataset.b, c = t.dataset.c;
+  if (b && !BM.has(b)) adopt(b);
   if (a === 'own' && bs(b) !== 'own' && ownersOf(b).length) { toast(ownersOf(b).join(' and ') + ' already has this bottle. It counts for you both.'); return; }
   if (a === 'own' || a === 'want') { toggle(b, a); render(); if ($('#dlg').open) { /* keep */ } if ($('#catlist')) { $('#catlist').innerHTML = catList(); } return; }
   if (a === 'flt') { F[t.dataset.k] = t.dataset.v; var y = window.scrollY; render(); window.scrollTo(0, y); return; }
@@ -517,6 +580,15 @@ document.addEventListener('submit', function (e) {
   var k = f.dataset.form;
   if (k === 'bottle') {
     var id = f.dataset.b, o = U.bottles[id] || (U.bottles[id] = {});
+    var cb = BM.get(id), cu = cb && cb.custom ? U.customBottles.filter(function (x) { return x.id === id; })[0] : null;
+    if (cu) {
+      var pf = fval(f, 'proof'), yr = fval(f, 'year'), ag = fval(f, 'age'), pr = fval(f, 'producer');
+      if (pf) cu.proof = Number(pf); else delete cu.proof;
+      if (yr) cu.year = Number(yr); else delete cu.year;
+      if (ag) cu.age = ag; else delete cu.age;
+      cu.producer = pr || cu.brand || cu.producer;
+      rebuild();
+    }
     o.s = fval(f, 's'); o.pri = Number(fval(f, 'pri')) || 2; o.max = fval(f, 'max'); o.notes = fval(f, 'notes'); o.date = fval(f, 'date'); o.cost = fval(f, 'cost'); o.src = fval(f, 'src'); o.loc = fval(f, 'loc'); o.cond = fval(f, 'cond');
     save(); closeDlg(); render(); toast('Saved');
   } else if (k === 'addcoll') {
@@ -578,6 +650,7 @@ document.addEventListener('change', function (e) {
   var t = e.target;
   if (t.id === 'cst') { var o = U.colls[t.dataset.c] || (U.colls[t.dataset.c] = {}); o.status = t.value; save(); toast('Status: ' + t.value); }
   else if (t.id === 'cprod') { CATQ.prod = t.value; CATQ.n = 100; $('#catlist').innerHTML = catList(); }
+  else if (t.id === 'ccola') { CATQ.cola = t.checked; CATQ.n = 100; render(); }
   else if (t.id === 'ccat') { CATQ.cat = t.value; CATQ.n = 100; $('#catlist').innerHTML = catList(); }
   else if (t.id === 'wact') { WF.active = t.checked; render(); }
   else if (t.id === 'cnote') { var o2 = U.colls[t.dataset.c] || (U.colls[t.dataset.c] = {}); o2.note = t.value; save(); toast('Note saved'); }
@@ -600,6 +673,10 @@ window.CollectionApp = {
   goalsOf: function (c) { return goalsOf(c); },
   status: function (c) { return cstatus(c); },
   bottles: function () { return Array.from(BM.values()); },
+  allBottles: function () { var l = Array.from(BM.values()); if (COLA.list) COLA.list.forEach(function (c) { if (!BM.has(c.id)) l.push(c); }); return l; },
+  loadCola: loadCola,
+  colaReady: colaReady,
+  meta: bmeta,
   replace: function (o) {
     U = Object.assign(blankU(), o);
     try { localStorage.setItem(KEY, JSON.stringify(U)); } catch (e) {}

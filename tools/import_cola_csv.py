@@ -5,14 +5,14 @@
 
 Header names are matched loosely, so small changes in TTB's column titles are fine.
 Rows are keyed by TTB ID, so re-importing overlapping exports never duplicates."""
-import csv, glob, json, os, re, sys
+import csv, glob, io, json, os, re, sys
 from db import connect, now
 
 ALIASES = {
     'ttb_id': ['ttbid', 'ttbidnumber'],
     'status': ['status', 'colastatus'],
-    'class_type': ['classtype', 'classtypecode', 'classtypedescription', 'classtypedesc', 'productclasstype'],
-    'origin': ['origin', 'origincode', 'origindesc', 'origindescription'],
+    'class_type': ['classtypedesc', 'classtypedescription', 'classtype', 'classtypecode', 'productclasstype'],   # description first: export_site classifies by its words
+    'origin': ['origindesc', 'origindescription', 'origin', 'origincode'],
     'brand': ['brandname', 'brand'],
     'fanciful': ['fancifulname', 'fanciful', 'productname'],
     'applicant': ['applicantname', 'applicant', 'company', 'vendor', 'vendorname'],
@@ -20,6 +20,23 @@ ALIASES = {
     'date_issued': ['dateissued', 'issuedate', 'dateapproved', 'datecompleted', 'completeddate', 'approvaldate'],
     'serial': ['serialnumber', 'serial', 'serialno'],
 }
+
+
+def ttb_csv_rows(text):
+    """Parse TTB's 'Save search results to file' CSV. Some product names contain raw line breaks, which split one
+    record over several lines; every real record starts with a 14-digit (usually quoted) TTB ID, so glue the rest back on."""
+    lines = text.lstrip('\ufeff').splitlines()
+    if not lines: return []
+    recs = []
+    for ln in lines[1:]:
+        if not ln.strip(): continue
+        if re.match(r"^'?\d{14}'?,", ln) or not recs: recs.append(ln)
+        else: recs[-1] += ' ' + ln.strip()
+    out = []
+    for r in csv.DictReader(io.StringIO('\n'.join([lines[0]] + recs))):
+        if None in r: continue                      # more fields than headers: a comma inside a name; skip rather than mis-file it
+        out.append(r)
+    return out
 
 
 def key(h):
@@ -45,7 +62,7 @@ def save_row(con, r):
     """Upsert one COLA row (dict with any header names). Returns 'new', 'updated' or None (no TTB ID)."""
     row = {key(k): v for k, v in r.items() if k}
     row = {k: (v or '') for k, v in row.items()}
-    tid = pick(row, 'ttb_id')
+    tid = pick(row, 'ttb_id').strip("'\" ")      # the TTB CSV export wraps IDs in single quotes
     if not tid:
         return None
     had = con.execute('select 1 from cola where ttb_id=?', (tid,)).fetchone()
@@ -67,7 +84,7 @@ def main(args):
     total = new = skipped = 0
     for f in fs:
         with open(f, newline='', encoding='utf-8-sig', errors='replace') as fh:
-            for r in csv.DictReader(fh):
+            for r in ttb_csv_rows(fh.read()):
                 res = save_row(con, r)
                 if res is None: skipped += 1; continue
                 total += 1

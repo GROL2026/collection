@@ -2,7 +2,20 @@
 'use strict';
 /* "Should I buy this?" view. Reads the same localStorage data as app.js and the catalog JSON. Route: #/buy */
 var KEY = 'collection.fairclouds.v1';
-var Q = '', P = '';
+var Q = '', P = '', PF = '';
+var PKEY = 'collection.fairclouds.proofpref'; /* this person's preferred proof range, kept on this device only */
+function getPref() { try { var o = JSON.parse(localStorage.getItem(PKEY) || '{}'); return { lo: Number(o.lo) || 0, hi: Number(o.hi) || 0 }; } catch (e) { return { lo: 0, hi: 0 }; } }
+function setPref(lo, hi) { try { localStorage.setItem(PKEY, JSON.stringify({ lo: lo, hi: hi })); } catch (e) { /* storage blocked: the note just stays off */ } }
+/* A note only: it never touches the Buy / Maybe / Pass verdict. Returns '' when there is nothing to say. */
+function proofNote(b) {
+  var pf = Number(b.proof) || Number(PF) || 0, pr = getPref(), lo = pr.lo, hi = pr.hi || pr.lo;
+  if (!pf || !lo) return '';
+  if (hi < lo) { var t = lo; lo = hi; hi = t; }
+  var rng = lo === hi ? String(lo) : lo + '\u2013' + hi, src = Number(b.proof) ? '' : ' (the proof you typed)';
+  if (pf > hi) return pf + ' proof' + src + ' is above your preferred ' + rng + '.';
+  if (pf < lo) return pf + ' proof' + src + ' is below your preferred ' + rng + '.';
+  return pf + ' proof' + src + ' is within your preferred ' + rng + '.';
+}
 var $ = function (s) { return document.querySelector(s); };
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function money(n) { return n ? '$' + Number(n).toLocaleString() : ''; }
@@ -51,6 +64,8 @@ function card(b, U) {
   var h = '<div class="card vcard v-' + r.v + '"><div class="row spread"><div><div class="nm">' + esc(b.name) + '</div><div class="meta">' + esc(meta) + '</div></div><span class="vbadge">' + label + '</span></div>' +
     '<p>' + esc(r.why) + '</p>';
   peers().forEach(function (p) { var ps = p.bottles[b.id] && p.bottles[b.id].s; if (ps) h += '<p class="small muted">' + esc(p.name) + (ps === 'own' ? ' owns it.' : ' has it on their wishlist.') + '</p>'; });
+  var pn = proofNote(b);
+  if (pn) h += '<p class="small"><b>Proof note:</b> ' + esc(pn) + ' <span class="muted">This is only a note; it does not change the verdict.</span></p>';
   var pr = Number(P);
   if (pr > 0) {
     var mx = Number(d.max) || 0;
@@ -74,7 +89,9 @@ function results() {
 function view() {
   return '<div data-verdict><h1>Should I buy this?</h1><p class="muted">Checks a bottle against your Active collections and what you already own.</p>' +
     '<input id="vq" placeholder="Search bottle name, brand, producer" value="' + esc(Q) + '" autocomplete="off">' +
-    '<label style="margin-top:.6rem">Shelf price, all-in (optional)</label><input id="vp" type="number" min="0" step="1" placeholder="e.g. 85" value="' + esc(P) + '" style="max-width:160px"><div id="vres" style="margin-top:.8rem">' + results() + '</div></div>';
+    '<label style="margin-top:.6rem">Shelf price, all-in (optional)</label><input id="vp" type="number" min="0" step="1" placeholder="e.g. 85" value="' + esc(P) + '" style="max-width:160px">' +
+    '<label style="margin-top:.6rem">Proof (optional; used when the bottle has none on file)</label><input id="vpf" type="number" min="0" step="0.1" placeholder="e.g. 107" value="' + esc(PF) + '" style="max-width:160px">' +
+    '<label style="margin-top:.6rem">My preferred proof (kept on this device, each person sets their own)</label><div class="row" style="gap:.5rem;align-items:center"><input id="vlo" type="number" min="0" step="0.1" placeholder="from" value="' + esc(getPref().lo || '') + '" style="max-width:100px"> to <input id="vhi" type="number" min="0" step="0.1" placeholder="to" value="' + esc(getPref().hi || '') + '" style="max-width:100px"></div><div id="vres" style="margin-top:.8rem">' + results() + '</div></div>';
 }
 function show() {
   if (location.hash !== '#/buy' || !A.ready()) return;
@@ -89,7 +106,7 @@ css.textContent = '.vbadge{font-weight:700;padding:.3rem .7rem;border-radius:6px
 document.head.appendChild(css);
 var nav = $('#nav');
 if (nav) { var a = document.createElement('a'); a.href = '#/buy'; a.dataset.nav = 'buy'; a.textContent = 'Should I buy?'; nav.insertBefore(a, nav.children[1]); }
-document.addEventListener('input', function (e) { if (e.target.id === 'vq') { Q = e.target.value; $('#vres').innerHTML = results(); } else if (e.target.id === 'vp') { P = e.target.value; $('#vres').innerHTML = results(); } });
+document.addEventListener('input', function (e) { if (e.target.id === 'vq') { Q = e.target.value; $('#vres').innerHTML = results(); } else if (e.target.id === 'vp') { P = e.target.value; $('#vres').innerHTML = results(); } else if (e.target.id === 'vpf') { PF = e.target.value; $('#vres').innerHTML = results(); } else if (e.target.id === 'vlo' || e.target.id === 'vhi') { setPref($('#vlo').value, $('#vhi').value); $('#vres').innerHTML = results(); } });
 window.addEventListener('hashchange', show);
 window.addEventListener('collection:synced', function () { var r = $('#vres'); if (r) r.innerHTML = results(); });
 new MutationObserver(show).observe($('#app'), { childList: true });

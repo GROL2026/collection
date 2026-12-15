@@ -86,7 +86,8 @@
       '<ul><li><span class="vtag b">BUY</span> It fills your main goal in an active collection and nobody in your household owns it.</li>' +
       '<li><span class="vtag m">MAYBE</span> It is an extra or optional bottle, or its collection is not active.</li>' +
       '<li><span class="vtag p">PASS</span> It is already owned, fits no collection, or its collection is complete or archived.</li></ul>' +
-      '<p>Type a <b>shelf price</b> (all-in) to compare it with the max you set for that bottle. The price check is shown beside the verdict and never changes it: the verdict is about fit, not price.</p>'],
+      '<p>Type a <b>shelf price</b> (all-in) to compare it with the max you set for that bottle. The price check is shown beside the verdict and never changes it: the verdict is about fit, not price.</p>' +
+      '<p>Set <b>My preferred proof</b> (for example 90 to 95) and each result adds a note saying whether the bottle is above, below or within it. Each person sets their own, kept on that device. If the bottle has no proof on file, type one in the Proof box. Like the price check, the note never changes the verdict.</p>'],
     ['Edit anything', false,
       '<p>Open a collection and choose <b>Edit collection</b> to change its name, notes, completion rule and goals. Each bottle has an <b>Edit</b> button to change its role or move it between goals, or remove it.</p>' +
       '<p>You can hide a Handbook collection. Restore it from <b>Settings</b>. <b>Reset to Handbook</b> undoes your changes to one collection.</p>'],

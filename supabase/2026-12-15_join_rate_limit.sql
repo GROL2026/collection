@@ -1,0 +1,6 @@
+-- Applied 2026-12-15 (migration join_household_rate_limit).
+-- Invite codes are 64-bit, so guessing is already impractical; this also caps wrong guesses at 5 per 15 minutes per user.
+-- A wrong code is logged in join_attempts and join_household returns NULL (raising would roll the log row back).
+-- The 6th wrong try inside 15 minutes raises 'too many invite attempts, try again in 15 minutes'.
+-- join_attempts has RLS on and no policies: only the security-definer function can read or write it.
+-- (Full function body: see the migration in the Supabase project.)

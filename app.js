@@ -14,7 +14,7 @@ var CAT = { bottles: [], colls: [], edition: '' };
 var U = loadU();
 var BM, CM, INC;
 var F = { grp: 'all', status: 'all', q: '' };
-var CATQ = { q: '', prod: '', cat: '', n: 100, cola: true };
+var CATQ = { q: '', prod: '', cat: '', cola: true };
 var WF = { active: false };
 /* TTB label registry: ~20k domestic whiskey products, loaded on demand from data/cola.json. A bottle only enters your own data
    (U.customBottles, which syncs to the household) when you act on it - see adopt(). */
@@ -346,16 +346,36 @@ function catResults() {
   }
   return list;
 }
+/* The catalog list is windowed: only the rows near the screen are in the page, the rest is padding of the same height. */
+var ROWH = 72, BUF = 10, CATLIST = [], WIN = { a: -1, b: -1 };
+function catRow(b) {
+  var cnt = INC.get(b.id) ? INC.get(b.id).size : 0;
+  return '<div class="res"><div class="rl"><div class="l1" title="' + esc(b.name) + '"><span class="nm">' + esc(b.name) + '</span>' + (cnt ? '<span class="tag">' + cnt + ' collection' + (cnt > 1 ? 's' : '') + '</span>' : '') + (b.src === 'cola' ? '<span class="tag">label registry</span>' : '') + '</div><div class="meta">' + esc(bmeta(b)) + '</div></div>' +
+    '<div class="row" style="flex-wrap:nowrap">' + togglesHtml(b.id, ds(b.id)) + '<button class="ghost" data-act="add-to-coll" data-b="' + esc(b.id) + '" title="Add to a collection">+ Coll.</button></div></div>';
+}
+/* draw the rows that are on screen (force: even when the same rows are already drawn, e.g. after a toggle) */
+function catPaint(force) {
+  var box = $('#catrows'); if (!box) return;
+  var len = CATLIST.length, top = box.getBoundingClientRect().top, vh = window.innerHeight || 800;
+  var v0 = Math.max(0, Math.floor(-top / ROWH)), v1 = Math.min(len, Math.ceil((vh - top) / ROWH));   /* rows on screen */
+  if (!force && v0 >= WIN.a && v1 <= WIN.b && WIN.b <= len) return;   /* still inside what is drawn: leave the page alone while scrolling */
+  var first = Math.max(0, Math.min(len, v0 - BUF)), last = Math.min(len, v1 + BUF);
+  WIN.a = first; WIN.b = last;
+  var h = '';
+  for (var i = first; i < last; i++) h += catRow(CATLIST[i]);
+  box.style.paddingTop = (first * ROWH) + 'px'; box.style.paddingBottom = ((len - last) * ROWH) + 'px';
+  box.innerHTML = h;
+}
+function catRefresh() { var c = $('#catlist'); if (!c) return; var y = window.scrollY; c.innerHTML = catList(); WIN.a = -1; catPaint(true); window.scrollTo(0, y); catPaint(true); }
+var catTick = 0;
+function catScroll() { if (catTick) return; catTick = requestAnimationFrame(function () { catTick = 0; catPaint(false); }); }
+window.addEventListener('scroll', catScroll, { passive: true });
+window.addEventListener('resize', catScroll);
 function catList() {
-  var list = catResults(), n = CATQ.n;
+  var list = catResults(); CATLIST = list;
   var h = '<p class="muted small">' + list.length.toLocaleString() + ' bottle' + (list.length === 1 ? '' : 's') + '</p>';
   if (CATQ.cola && !COLA.list && !COLA.err) h += '<p class="muted small">Loading the label registry...</p>';
-  list.slice(0, n).forEach(function (b) {
-    var cnt = INC.get(b.id) ? INC.get(b.id).size : 0;
-    h += '<div class="res"><div><span class="nm">' + esc(b.name) + '</span>' + (cnt ? '<span class="tag">' + cnt + ' collection' + (cnt > 1 ? 's' : '') + '</span>' : '') + (b.src === 'cola' ? '<span class="tag">label registry</span>' : '') + '<div class="meta">' + esc(bmeta(b)) + '</div></div>' +
-      '<div class="row" style="flex-wrap:nowrap">' + togglesHtml(b.id, ds(b.id)) + '<button class="ghost" data-act="add-to-coll" data-b="' + esc(b.id) + '" title="Add to a collection">+ Coll.</button></div></div>';
-  });
-  if (list.length > n) h += '<p><button data-act="more">Show more</button></p>';
+  if (list.length) h += '<div id="catrows" class="vrows"></div>';
   if (!list.length) h = '<div class="empty">No bottles match. <button data-act="new-bottle">Create a new bottle</button></div>' + (CATQ.cola && !COLA.list && !COLA.err ? '<p class="muted small">Loading the label registry...</p>' : '');
   return h;
 }
@@ -409,7 +429,8 @@ function render() {
   else if (p[1] === 'settings') html = viewSettings();
   else html = viewDash();
   $('#app').innerHTML = html;
-  window.scrollTo(0, y);
+  WIN.a = -1; catPaint(true);
+  window.scrollTo(0, y); catPaint(true);
 }
 window.addEventListener('hashchange', function () { window.scrollTo(0, 0); render(); });
 window.addEventListener('collection:synced', function () {
@@ -554,7 +575,7 @@ document.addEventListener('click', function (e) {
   var a = t.dataset.act, b = t.dataset.b, c = t.dataset.c;
   if (b && !BM.has(b)) adopt(b);
   if (a === 'own' && bs(b) !== 'own' && ownersOf(b).length) { toast(ownersOf(b).join(' and ') + ' already has this bottle. It counts for you both.'); return; }
-  if (a === 'own' || a === 'want') { toggle(b, a); render(); if ($('#dlg').open) { /* keep */ } if ($('#catlist')) { $('#catlist').innerHTML = catList(); } return; }
+  if (a === 'own' || a === 'want') { toggle(b, a); render(); return; }
   if (a === 'flt') { F[t.dataset.k] = t.dataset.v; var y = window.scrollY; render(); window.scrollTo(0, y); return; }
   if (a === 'edit-b') return bottleDlg(b);
   if (a === 'add-to-coll') return addToCollDlg(b);
@@ -576,7 +597,6 @@ document.addEventListener('click', function (e) {
   if (a === 'unhide-coll') { if (U.cedits[c]) { delete U.cedits[c].hidden; if (!Object.keys(U.cedits[c]).length) delete U.cedits[c]; } save(); rebuild(); render(); return; }
   if (a === 'reset-coll') { if (confirm('Reset this collection to the Handbook version? Your edits to its text, goals and bottles are lost.')) { delete U.cedits[c]; save(); rebuild(); closeDlg(); render(); toast('Reset'); } return; }
   if (a === 'close') return closeDlg();
-  if (a === 'more') { CATQ.n += 100; $('#catlist').innerHTML = catList(); return; }
   if (a === 'rm-item') { U.extra[c] = (U.extra[c] || []).filter(function (x) { return x.bid !== b; }); save(); rebuild(); render(); return; }
   if (a === 'del-coll') { if (confirm('Delete this collection? Bottles stay in the catalog and your wishlist.')) { U.customColls = U.customColls.filter(function (x) { return x.id !== c; }); delete U.extra[c]; delete U.colls[c]; save(); rebuild(); location.hash = '#/'; } return; }
   if (a === 'save-bud') { U.budget = Number($('#bud').value) || 0; save(); toast('Saved'); return; }
@@ -653,15 +673,15 @@ document.addEventListener('submit', function (e) {
 document.addEventListener('input', function (e) {
   var t = e.target;
   if (t.id === 'dq') { F.q = t.value; $('#dashlist').innerHTML = dashList(); }
-  else if (t.id === 'cq') { CATQ.q = t.value; CATQ.n = 100; $('#catlist').innerHTML = catList(); }
+  else if (t.id === 'cq') { CATQ.q = t.value; catRefresh(); }
   else if (t.id === 'aq') fillAdd(t.dataset.c, t.value);
 });
 document.addEventListener('change', function (e) {
   var t = e.target;
   if (t.id === 'cst') { var o = U.colls[t.dataset.c] || (U.colls[t.dataset.c] = {}); o.status = t.value; save(); toast('Status: ' + t.value); }
-  else if (t.id === 'cprod') { CATQ.prod = t.value; CATQ.n = 100; $('#catlist').innerHTML = catList(); }
-  else if (t.id === 'ccola') { CATQ.cola = t.checked; CATQ.n = 100; render(); }
-  else if (t.id === 'ccat') { CATQ.cat = t.value; CATQ.n = 100; $('#catlist').innerHTML = catList(); }
+  else if (t.id === 'cprod') { CATQ.prod = t.value; catRefresh(); }
+  else if (t.id === 'ccola') { CATQ.cola = t.checked; render(); }
+  else if (t.id === 'ccat') { CATQ.cat = t.value; catRefresh(); }
   else if (t.id === 'wact') { WF.active = t.checked; render(); }
   else if (t.id === 'cnote') { var o2 = U.colls[t.dataset.c] || (U.colls[t.dataset.c] = {}); o2.note = t.value; save(); toast('Note saved'); }
   else if (t.id === 'imp' && t.files[0]) {

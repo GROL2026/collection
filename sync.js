@@ -370,6 +370,7 @@ document.addEventListener('submit', async function (e) {
     } else if (k === 'join') {
       var j = await sb.rpc('join_household', { p_code: fv(f, 'code'), p_display_name: fv(f, 'who') });
       if (j.error) return say(nice(j.error));
+      if (!j.data) return say('That invite code is not valid, or it has expired or been used. Ask for a new one.');
       await loadHousehold(); subscribe(); paint(); await reconcile();
     } else if (k === 'name') {
       var u = await sb.from('members').update({ display_name: fv(f, 'who') }).eq('household_id', S.hid).eq('user_id', uid());

@@ -97,3 +97,9 @@ dialog h3{margin-bottom:.4rem}
 table.t{width:100%;border-collapse:collapse}
 table.t td,table.t th{padding:.3rem .4rem;border-bottom:1px solid var(--line);text-align:left;font-size:.92rem}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:.6rem}.stats .card{margin:.2rem 0}@media (max-width:600px){.stats{grid-template-columns:1fr 1fr}}
+
+/* windowed catalog list: every row has the same height so only the visible ones need to exist (see catPaint in app.js) */
+.vrows .res{height:72px;box-sizing:border-box;overflow:hidden}
+.vrows .rl{min-width:0;flex:1}
+.vrows .l1{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.vrows .meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

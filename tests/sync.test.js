@@ -109,18 +109,47 @@ test('read-only plan: cloud wins, nothing is pushed, local-only keys are dropped
   assert.deepStrictEqual(p.next, { a: '1', b: '2', c: '3' });
 });
 
-test('friendSettings keeps the friend\'s own bottles on top of the household\'s', () => {
-  const row = { custom_colls: [{ id: 'c1' }], custom_bottles: [{ id: 'x', name: 'X' }], extra: { c1: ['x'] }, edits: {}, budget: '300' };
-  const f = friendSettings([{ id: 'x', name: 'stale' }, { id: 'mine', name: 'Mine' }], row);
-  assert.deepStrictEqual(f.custom_bottles.map(b => b.id), ['x', 'mine']);
-  assert.strictEqual(f.custom_bottles[0].name, 'X'); /* household copy wins */
-  assert.strictEqual(f.budget, 300); assert.deepStrictEqual(f.extra, { c1: ['x'] });
-  assert.deepStrictEqual(friendSettings([], null).custom_bottles, []);
+test('read-only plan keeps a friend\'s own local-only bottles', () => {
+  const p = planReadOnly({ 'b:mine': '1', 'cc:z': '1', 'b:hh': 'old' }, { 'b:hh': 'new' }, (k) => k.startsWith('b:'));
+  assert.deepStrictEqual(p.pullDel, ['cc:z']); assert.deepStrictEqual(p.pull, ['b:hh']);
 });
 
 test('bottleRow / collObj / settingsObj basics', () => {
   assert.strictEqual(S.bottleRow({ s: 'want', pri: '2', max: '80', date: '2026-12-01', notes: 'n' }).max_price, 80);
   assert.strictEqual(S.bottleRow({ s: 'junk' }).state, '');
   assert.strictEqual(S.collObj({ status: 'Bogus' }).status, null);
-  assert.deepStrictEqual(S.settingsObj({}).custom_bottles, []);
+  
+});
+
+test('keyParts / rowKey round-trip, including ids that contain colons', () => {
+  assert.deepStrictEqual(S.keyParts('b:c-abc'), { kind: 'bottle', id: 'c-abc' });
+  assert.deepStrictEqual(S.keyParts('x:a:b'), { kind: 'extra', id: 'a:b' });
+  assert.deepStrictEqual(S.keyParts('budget'), { kind: 'budget', id: 'budget' });
+  ['bottle', 'coll', 'extra', 'edit'].forEach((k) => assert.strictEqual(S.keyParts(S.rowKey(k, 'id1')).kind, k));
+  assert.strictEqual(S.rowKey('nonsense', 'x'), null);
+});
+
+test('sharedItems: one entry per bottle, collection, extra list and edit; empty things are absent', () => {
+  const U = { customBottles: [{ id: 'c-1' }, { id: 'u-2' }], customColls: [{ id: 'u-c' }], extra: { k1: [{ bid: 'c-1' }], k2: [] }, cedits: { k1: { hidden: true }, k2: {} }, budget: 0 };
+  assert.deepStrictEqual(Object.keys(S.sharedItems(U, false)).sort(), ['b:c-1', 'b:u-2', 'cc:u-c', 'e:k1', 'x:k1']);
+  assert.ok('budget' in S.sharedItems(Object.assign({}, U, { budget: 300 }), false));
+  assert.deepStrictEqual(S.sharedItems(U, true).budget, { v: 0 }); /* budget cleared after it once had a value still syncs */
+});
+
+test('applyItem / removeItem work on every kind', () => {
+  const U = { customBottles: [{ id: 'a', n: 1 }], customColls: [], extra: {}, cedits: {}, budget: 0 };
+  S.applyItem(U, 'b:a', { id: 'a', n: 2 }); S.applyItem(U, 'b:b', { id: 'b' });
+  assert.deepStrictEqual(U.customBottles, [{ id: 'a', n: 2 }, { id: 'b' }]);
+  S.applyItem(U, 'cc:z', { id: 'z' }); S.applyItem(U, 'x:k', { v: [{ bid: 'a' }] }); S.applyItem(U, 'e:k', { v: { hidden: true } }); S.applyItem(U, 'budget', { v: 250 });
+  assert.deepStrictEqual([U.customColls.length, U.extra.k.length, U.cedits.k.hidden, U.budget], [1, 1, true, 250]);
+  ['b:a', 'cc:z', 'x:k', 'e:k', 'budget'].forEach((k) => S.removeItem(U, k));
+  assert.deepStrictEqual([U.customBottles.map(b => b.id), U.customColls, U.extra, U.cedits, U.budget], [['b'], [], {}, {}, 0]);
+});
+
+test('two people adding different bottles to the household merge instead of overwriting', () => {
+  /* shadow: nothing. Person A pushed bottle x. Person B (offline) made bottle y. */
+  const cloud = { 'b:x': '{"id":"x"}' };
+  const B = plan({ 'b:y': '{"id":"y"}' }, {}, cloud);
+  assert.deepStrictEqual(B.push, ['b:y']); assert.deepStrictEqual(B.pull, ['b:x']);
+  assert.deepStrictEqual(B.next, { 'b:x': '{"id":"x"}', 'b:y': '{"id":"y"}' });
 });

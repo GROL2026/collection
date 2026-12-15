@@ -4,7 +4,7 @@
 Curated handbook bottles are always included. COLA label approvals are collapsed to one catalog entry per
 brand + product name (many labels exist for the same product) and added if they are whiskey of interest.
 
-    python tools/export_site.py [--bourbon-only]
+    python tools/export_site.py [--bourbon-only] [--with-cola]   (--with-cola folds the label registry into bottles.json; normally use export_cola.py instead)
 """
 import json, os, sys
 from db import connect, DATA_DIR, slug, norm, cat_from_class
@@ -26,7 +26,7 @@ def main(argv):
                   min(date_issued) first_issued, count(*) labels
            from cola where status like '%APPROVED%' or status='' or status is null
            group by lower(brand), lower(fanciful)"""
-    for r in con.execute(q):
+    for r in (con.execute(q) if '--with-cola' in argv else []):      # the registry now loads separately (data/cola.json, see export_cola.py)
         brand, fanc = (r['brand'] or '').strip(), (r['fanciful'] or '').strip()
         if not brand: continue
         cat = cat_from_class((r['ct'] or '').split(',')[0])

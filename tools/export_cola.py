@@ -7,10 +7,14 @@ Default: American bourbon, rye, corn, wheat, malt and other American whiskey; no
 (Scotch, Irish, Canadian...). One entry per brand + product name (many labels exist per product).
 Handbook (curated) bottles are skipped here because the site already has them.
 
-Output rows: [id, name, brand, cat, place, first_year, last_year, labels]
+Output rows: [id, name, brand, cat, place, first_year, last_year, labels, latest_ttb_id]
+
+Ids are stable: 'c-' + hash(brand + name) (see product_id.py / ids.js), independent of export order. Every TTB id behind a
+product is also written to db/product_ids.csv (not shipped) so a renamed label can be matched back later.
 """
 import json, os, re, sys, datetime
-from db import connect, DATA_DIR, slug, norm, cat_from_class
+from db import connect, DATA_DIR, ROOT, slug, norm, cat_from_class
+from product_id import cola_id
 
 US = set('''ALABAMA ALASKA ARIZONA ARKANSAS CALIFORNIA COLORADO CONNECTICUT DELAWARE FLORIDA GEORGIA HAWAII IDAHO ILLINOIS INDIANA IOWA
 KANSAS KENTUCKY LOUISIANA MAINE MARYLAND MASSACHUSETTS MICHIGAN MINNESOTA MISSISSIPPI MISSOURI MONTANA NEBRASKA NEVADA
@@ -51,29 +55,41 @@ def main(argv):
         k = (brand.lower(), fanc.lower())
         g = groups.get(k)
         if not g:
-            g = groups[k] = {'brand': brand, 'fanc': fanc, 'cats': {}, 'places': {}, 'years': [], 'n': 0}
+            g = groups[k] = {'brand': brand, 'fanc': fanc, 'cats': {}, 'places': {}, 'years': [], 'n': 0, 'ttb': []}
+        g['ttb'].append(r['ttb_id'])
         g['cats'][cat] = g['cats'].get(cat, 0) + 1
         if place: g['places'][place] = g['places'].get(place, 0) + 1
         m = re.search(r'(\d{4})\s*$', r['date_issued'] or '')
         if m: g['years'].append(int(m.group(1)))
         g['n'] += 1
 
-    out, used = [], set()
+    merged = {}
     for g in sorted(groups.values(), key=lambda g: (g['brand'].lower(), g['fanc'].lower())):
         brand, fanc = g['brand'], g['fanc']
         if not fanc or fanc.lower() == brand.lower(): name = brand
         elif fanc.lower().startswith(brand.lower()): name = fanc
         else: name = brand + ' ' + fanc
         if norm(name) in curated: continue
-        cat = min(g['cats'], key=lambda c: (RANK.index(c) if c in RANK else 99, -g['cats'][c]))
-        place = max(g['places'], key=g['places'].get).title() if g['places'] else ''
-        i = base = 'c-' + slug(name)[:60]
-        if i in used and place: i = base + '-' + slug(place)
-        n = 2
-        while i in used: i = '%s-%d' % (base, n); n += 1
-        used.add(i)
-        ys = g['years']
-        out.append([i, name, brand, cat, place, min(ys) if ys else 0, max(ys) if ys else 0, g['n']])
+        pid = cola_id(brand, name)
+        m = merged.get(pid)
+        if not m:
+            merged[pid] = {'id': pid, 'name': name, 'brand': brand, 'cats': dict(g['cats']), 'places': dict(g['places']), 'years': list(g['years']), 'n': g['n'], 'ttb': list(g['ttb'])}
+        else:  # two spellings of the same brand + name: one product
+            for c, v in g['cats'].items(): m['cats'][c] = m['cats'].get(c, 0) + v
+            for c, v in g['places'].items(): m['places'][c] = m['places'].get(c, 0) + v
+            m['years'] += g['years']; m['n'] += g['n']; m['ttb'] += g['ttb']
+    out = []
+    for pid in sorted(merged, key=lambda i: (merged[i]['brand'].lower(), merged[i]['name'].lower(), i)):
+        m = merged[pid]
+        cat = min(m['cats'], key=lambda c: (RANK.index(c) if c in RANK else 99, -m['cats'][c]))
+        place = max(m['places'], key=m['places'].get).title() if m['places'] else ''
+        ys = m['years']
+        out.append([pid, m['name'], m['brand'], cat, place, min(ys) if ys else 0, max(ys) if ys else 0, m['n'], max(m['ttb'])])
+    keys = os.path.join(ROOT, 'db', 'product_ids.csv')
+    with open(keys, 'w', encoding='utf-8', newline='') as f:
+        f.write('id,name,ttb_ids\n')
+        for pid in sorted(merged):
+            m = merged[pid]; f.write('%s,"%s",%s\n' % (pid, m['name'].replace('"', '""'), ';'.join(sorted(set(m['ttb'])))))
 
     path = os.path.join(DATA_DIR, 'cola.json')
     with open(path, 'w', encoding='utf-8') as f:

@@ -28,7 +28,7 @@ function loadCola(cb) {
     var cats = {};
     COLA.list = d.b.map(function (r) {
       cats[r[3]] = 1;
-      return { id: r[0], name: r[1], brand: r[2], producer: r[2], cat: r[3], place: r[4], y1: r[5], y2: r[6], labels: r[7], src: 'cola', h: (r[1] + ' ' + r[2] + ' ' + r[4]).toLowerCase() };
+      return { id: r[0], name: r[1], brand: r[2], producer: r[2], cat: r[3], place: r[4], y1: r[5], y2: r[6], labels: r[7], tid: r[8] || '', src: 'cola', h: (r[1] + ' ' + r[2] + ' ' + r[4]).toLowerCase() };
     });
     COLA.byId = new Map(); COLA.list.forEach(function (b) { COLA.byId.set(b.id, b); });
     COLA.built = d.built || ''; COLA.cats = Object.keys(cats);
@@ -41,13 +41,23 @@ function colaReady() { return !!(COLA.list || COLA.err); }
 function adopt(id) {
   if (!id || BM.has(id) || !COLA.byId || !COLA.byId.has(id)) return false;
   var c = COLA.byId.get(id);
-  U.customBottles.push({ id: c.id, brand: c.brand, name: c.name, producer: c.brand, cat: c.cat, custom: true, src: 'cola', place: c.place, y1: c.y1, y2: c.y2, labels: c.labels });
+  U.customBottles.push({ id: c.id, brand: c.brand, name: c.name, producer: c.brand, cat: c.cat, custom: true, src: 'cola', place: c.place, y1: c.y1, y2: c.y2, labels: c.labels, tid: c.tid });
   rebuild(); save(); return true;
 }
 
 function blankU() { return { v: 1, bottles: {}, colls: {}, customBottles: [], customColls: [], extra: {}, budget: 0, cedits: {} }; }
+/* Registry bottles used to have ids made from their name ('c-old-forester-...'); they now have stable ids (ids.js).
+   Any adopted registry bottle still on an old id is moved to its stable id, everywhere it is referenced. */
+function stableIds(o) { try { return window.CollectionIds ? window.CollectionIds.migrateColaIds(o) : o; } catch (e) { return o; } }
 function loadU() {
-  try { var o = JSON.parse(localStorage.getItem(KEY)); if (o && o.v === 1) return Object.assign(blankU(), o); } catch (e) {}
+  try {
+    var o = JSON.parse(localStorage.getItem(KEY));
+    if (o && o.v === 1) {
+      var u = Object.assign(blankU(), o), m = stableIds(u);
+      if (m !== u) { u = m; try { localStorage.setItem(KEY, JSON.stringify(u)); } catch (e) {} }
+      return u;
+    }
+  } catch (e) {}
   return blankU();
 }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(U)); } catch (e) { toast('Could not save - browser storage is blocked.'); } try { window.dispatchEvent(new Event('collection:saved')); } catch (e) {} }
@@ -678,7 +688,7 @@ window.CollectionApp = {
   colaReady: colaReady,
   meta: bmeta,
   replace: function (o) {
-    U = Object.assign(blankU(), o);
+    U = stableIds(Object.assign(blankU(), o));
     try { localStorage.setItem(KEY, JSON.stringify(U)); } catch (e) {}
     rebuild();
     var ae = document.activeElement;

@@ -1,6 +1,6 @@
 /* Login + household sync (Supabase). Optional: the app works offline without it.
    Per person (own rows only): Have/Want and bottle details.  Shared by the household: collection status/notes,
-   custom collections/bottles/extra items, budget.  Offline-first: localStorage stays the working copy. */
+   and one row per custom bottle / custom collection / collection's extra items / collection's edits (household_items), budget.  Offline-first: localStorage stays the working copy. */
 (function () {
 'use strict';
 
@@ -42,20 +42,56 @@ function plan(local, shadow, cloud, opts) {
   if (max != null && pullDel.length > max) { pullDel.forEach(function (k) { push.push(k); next[k] = local[k]; }); pullDel = []; }
   return { push: push, pull: pull, pushDel: pushDel, pullDel: pullDel, next: next };
 }
-/* friends are read-only on shared data: the cloud always wins and nothing is pushed */
-function planReadOnly(local, cloud) {
+/* friends are read-only on shared data: the cloud always wins and nothing is pushed. keep(key) marks local-only keys that
+   stay on this device instead of being dropped (a friend's own adopted bottles). */
+function planReadOnly(local, cloud, keep) {
   var pull = [], pullDel = [], next = {};
   Object.keys(cloud).forEach(function (k) { next[k] = cloud[k]; if (local[k] !== cloud[k]) pull.push(k); });
-  Object.keys(local).forEach(function (k) { if (cloud[k] === undefined) pullDel.push(k); });
+  Object.keys(local).forEach(function (k) { if (cloud[k] === undefined && !(keep && keep(k))) pullDel.push(k); });
   return { push: [], pull: pull, pushDel: [], pullDel: pullDel, next: next };
 }
-/* a friend can still adopt registry bottles / add bottles for their own Have/Want. Those stay on this device
-   (they cannot be saved to the household); everything else in the settings row comes from the cloud. */
-function friendSettings(localCustomBottles, row) {
-  var cloud = (row && row.custom_bottles) || [], have = {};
-  cloud.forEach(function (b) { have[b.id] = 1; });
-  var keep = (localCustomBottles || []).filter(function (b) { return b && !have[b.id]; });
-  return { custom_colls: (row && row.custom_colls) || [], custom_bottles: cloud.concat(keep), extra: (row && row.extra) || {}, edits: (row && row.edits) || {}, budget: Number(row && row.budget) || 0 };
+/* ---- shared items: one cloud row each (household_items: kind, item_id, data). Keys here are 'b:<id>' (custom bottle),
+   'cc:<id>' (custom collection), 'x:<collId>' (a collection's extra bottles), 'e:<collId>' (a Handbook collection's edits),
+   'budget'. Collection status/notes keep their own table and the key 'c:<id>'. ---- */
+var KIND = { b: 'bottle', cc: 'coll', x: 'extra', e: 'edit' };
+var PREFIX = { bottle: 'b', coll: 'cc', extra: 'x', edit: 'e' };
+function keyParts(k) {
+  if (k === 'budget') return { kind: 'budget', id: 'budget' };
+  var i = k.indexOf(':'); return { kind: KIND[k.slice(0, i)], id: k.slice(i + 1) };
+}
+function rowKey(kind, id) { return kind === 'budget' ? 'budget' : PREFIX[kind] ? PREFIX[kind] + ':' + id : null; }
+function isItemKey(k) { return k !== undefined && k.slice(0, 2) !== 'c:'; }
+function nonEmpty(o) { return o && typeof o === 'object' && Object.keys(o).length > 0; }
+/* what this device holds, as {key: data}. hadBudget: the budget key is only sent once it has ever had a value. */
+function sharedItems(U, hadBudget) {
+  var o = {};
+  (U.customBottles || []).forEach(function (b) { if (b && b.id) o['b:' + b.id] = b; });
+  (U.customColls || []).forEach(function (c) { if (c && c.id) o['cc:' + c.id] = c; });
+  Object.keys(U.extra || {}).forEach(function (c) { if ((U.extra[c] || []).length) o['x:' + c] = { v: U.extra[c] }; });
+  Object.keys(U.cedits || {}).forEach(function (c) { if (nonEmpty(U.cedits[c])) o['e:' + c] = { v: U.cedits[c] }; });
+  if (Number(U.budget) || hadBudget) o.budget = { v: Number(U.budget) || 0 };
+  return o;
+}
+function putById(arr, item) {
+  arr = (arr || []).slice(); for (var i = 0; i < arr.length; i++) if (arr[i] && arr[i].id === item.id) { arr[i] = item; return arr; }
+  arr.push(item); return arr;
+}
+/* apply / remove one shared item on a (copied) U */
+function applyItem(U, key, data) {
+  var p = keyParts(key);
+  if (p.kind === 'bottle') U.customBottles = putById(U.customBottles, data);
+  else if (p.kind === 'coll') U.customColls = putById(U.customColls, data);
+  else if (p.kind === 'extra') { U.extra = U.extra || {}; U.extra[p.id] = data.v; }
+  else if (p.kind === 'edit') { U.cedits = U.cedits || {}; U.cedits[p.id] = data.v; }
+  else if (p.kind === 'budget') U.budget = Number(data.v) || 0;
+}
+function removeItem(U, key) {
+  var p = keyParts(key);
+  if (p.kind === 'bottle') U.customBottles = (U.customBottles || []).filter(function (b) { return b.id !== p.id; });
+  else if (p.kind === 'coll') U.customColls = (U.customColls || []).filter(function (c) { return c.id !== p.id; });
+  else if (p.kind === 'extra') { if (U.extra) delete U.extra[p.id]; }
+  else if (p.kind === 'edit') { if (U.cedits) delete U.cedits[p.id]; }
+  else if (p.kind === 'budget') U.budget = 0;
 }
 var STATUSES = ['Active', 'Watch', 'Paused', 'Complete', 'Archive'];
 function numOrNull(v) { return v !== '' && v != null && isFinite(Number(v)) ? Number(v) : null; }
@@ -64,10 +100,7 @@ function bottleRow(o) {
     acquired: /^\d{4}-\d{2}-\d{2}$/.test(o.date || '') ? o.date : null, note: String(o.notes || ''), data: o };
 }
 function collObj(o) { return { status: STATUSES.indexOf(o && o.status) >= 0 ? o.status : null, note: String((o && o.note) || '') }; }
-function settingsObj(U) {
-  return { custom_colls: U.customColls || [], custom_bottles: U.customBottles || [], extra: U.extra || {}, edits: U.cedits || {}, budget: Number(U.budget) || 0 };
-}
-if (typeof module === 'object' && module.exports) module.exports = { canon: canon, plan: plan, planReadOnly: planReadOnly, friendSettings: friendSettings, bottleRow: bottleRow, collObj: collObj, settingsObj: settingsObj };
+if (typeof module === 'object' && module.exports) module.exports = { canon: canon, plan: plan, planReadOnly: planReadOnly, bottleRow: bottleRow, collObj: collObj, keyParts: keyParts, rowKey: rowKey, sharedItems: sharedItems, applyItem: applyItem, removeItem: removeItem };
 
 var SB_URL = 'https://mgzdloqhlprwyqocctah.supabase.co';
 var SB_KEY = 'sb_publishable_lSxkloXxgo1PFvvCVdTtYA_aViPpUn3';
@@ -119,7 +152,7 @@ async function reconcile() {
     var q = await Promise.all([
       sb.from('user_bottles').select('user_id,bottle_id,data').eq('household_id', h),
       sb.from('household_colls').select('coll_id,status,note').eq('household_id', h),
-      sb.from('household_settings').select('custom_colls,custom_bottles,extra,edits,budget').eq('household_id', h).maybeSingle(),
+      sb.from('household_items').select('kind,item_id,data').eq('household_id', h),
       sb.from('members').select('user_id,role,display_name').eq('household_id', h)
     ]);
     q.forEach(function (x) { if (x.error) throw x.error; });
@@ -136,37 +169,24 @@ async function reconcile() {
     q[0].data.forEach(function (r) { if (r.user_id === me) { cb[r.bottle_id] = canon(r.data); cbRows[r.bottle_id] = r.data; } });
     var ro = S.role === 'friend';
     var pb = plan(lb, sh.b, cb, { maxDelete: MAXDEL });
-    /* shared: collection status/notes + settings */
-    var ls = {}, cs = {}, csRows = {};
+    /* shared: collection status/notes (key 'c:<id>') + one key per shared item (see sharedItems) */
+    var ls = {}, cs = {}, csRows = {}, li = sharedItems(U, sh.s.budget !== undefined), irows = {};
     Object.keys(U.colls || {}).forEach(function (id) { ls['c:' + id] = canon(collObj(U.colls[id])); });
-    var lsS = canon(settingsObj(U));
-    if (!(lsS === canon(settingsObj({})) && sh.s.s === undefined)) ls.s = lsS; /* untouched defaults never overwrite the household's settings */
+    Object.keys(li).forEach(function (k) { ls[k] = canon(li[k]); });
     q[1].data.forEach(function (r) { cs['c:' + r.coll_id] = canon({ status: r.status, note: r.note }); csRows['c:' + r.coll_id] = r; });
-    if (q[2].data) cs.s = canon(settingsObj({ customColls: q[2].data.custom_colls, customBottles: q[2].data.custom_bottles, extra: q[2].data.extra, cedits: q[2].data.edits, budget: q[2].data.budget }));
-    var ps, fs = null, fsChanged = false;
-    if (ro) {
-      var lsx = Object.assign({}, ls), csx = Object.assign({}, cs); delete lsx.s; delete csx.s;
-      ps = planReadOnly(lsx, csx);
-      if (cs.s !== undefined) { ps.next.s = cs.s; fs = friendSettings(U.customBottles, q[2].data); fsChanged = canon(settingsObj(U)) !== canon(settingsObj({ customColls: fs.custom_colls, customBottles: fs.custom_bottles, extra: fs.extra, cedits: fs.edits, budget: fs.budget })); }
-    } else {
-      ps = plan(ls, sh.s, cs, { maxDelete: MAXDEL });
-      var si = ps.pullDel.indexOf('s'); /* the settings row is never deleted: recreate it */
-      if (si >= 0) { ps.pullDel.splice(si, 1); ps.push.push('s'); ps.next.s = ls.s; }
-      si = ps.pushDel.indexOf('s'); if (si >= 0) ps.pushDel.splice(si, 1);
-    }
+    q[2].data.forEach(function (r) { var k = rowKey(r.kind, r.item_id); if (!k) return; cs[k] = canon(r.data); irows[k] = r.data; });
+    var ps = ro ? planReadOnly(ls, cs, function (k) { return k.slice(0, 2) === 'b:'; }) : plan(ls, sh.s, cs, { maxDelete: MAXDEL });
 
     /* apply pulls to a copy of the local data */
-    if (pb.pull.length || ps.pull.length || pb.pullDel.length || ps.pullDel.length || fsChanged) {
+    if (pb.pull.length || ps.pull.length || pb.pullDel.length || ps.pullDel.length) {
       var nu = JSON.parse(JSON.stringify(U));
       pb.pull.forEach(function (id) { nu.bottles = nu.bottles || {}; nu.bottles[id] = cbRows[id]; });
       pb.pullDel.forEach(function (id) { if (nu.bottles) delete nu.bottles[id]; });
-      ps.pullDel.forEach(function (k) { if (k.slice(0, 2) === 'c:' && nu.colls) delete nu.colls[k.slice(2)]; });
+      ps.pullDel.forEach(function (k) { if (k.slice(0, 2) === 'c:') { if (nu.colls) delete nu.colls[k.slice(2)]; } else removeItem(nu, k); });
       ps.pull.forEach(function (k) {
-        if (k === 's' && ro) return;
-        if (k === 's') { var s = q[2].data; nu.customColls = s.custom_colls; nu.customBottles = s.custom_bottles; nu.extra = s.extra; nu.cedits = s.edits || {}; nu.budget = Number(s.budget) || 0; }
-        else { var r = csRows[k], id = k.slice(2); nu.colls = nu.colls || {}; nu.colls[id] = r.status ? { status: r.status, note: r.note } : { note: r.note }; }
+        if (k.slice(0, 2) === 'c:') { var r = csRows[k], id = k.slice(2); nu.colls = nu.colls || {}; nu.colls[id] = r.status ? { status: r.status, note: r.note } : { note: r.note }; }
+        else applyItem(nu, k, irows[k]);
       });
-      if (fsChanged) { nu.customColls = fs.custom_colls; nu.customBottles = fs.custom_bottles; nu.extra = fs.extra; nu.cedits = fs.edits; nu.budget = fs.budget; }
       A.replace(nu);
     }
     /* push local changes */
@@ -182,15 +202,19 @@ async function reconcile() {
     }
     var cd = ps.pushDel.filter(function (k) { return k.slice(0, 2) === 'c:'; }).map(function (k) { return k.slice(2); });
     if (cd.length) { var e4 = (await sb.from('household_colls').delete().eq('household_id', h).in('coll_id', cd)).error; if (e4) throw e4; }
-    var cp = ps.push.filter(function (k) { return k !== 's'; });
+    var cp = ps.push.filter(function (k) { return k.slice(0, 2) === 'c:'; });
     if (cp.length) {
       rows = cp.map(function (k) { var o = collObj(U.colls[k.slice(2)]); return { household_id: h, coll_id: k.slice(2), status: o.status, note: o.note, updated_at: now }; });
       var e2 = (await sb.from('household_colls').upsert(rows, { onConflict: 'household_id,coll_id' })).error; if (e2) throw e2;
     }
-    if (ps.push.indexOf('s') >= 0) {
-      var so = settingsObj(U); so.household_id = h; so.updated_at = now;
-      var e3 = (await sb.from('household_settings').upsert(so, { onConflict: 'household_id' })).error; if (e3) throw e3;
+    var ip = ps.push.filter(isItemKey);
+    for (var pi = 0; pi < ip.length; pi += 100) {
+      rows = ip.slice(pi, pi + 100).map(function (k) { var p = keyParts(k); return { household_id: h, kind: p.kind, item_id: p.id, data: li[k], updated_at: now }; });
+      var e3 = (await sb.from('household_items').upsert(rows, { onConflict: 'household_id,kind,item_id' })).error; if (e3) throw e3;
     }
+    var idel = {};
+    ps.pushDel.filter(isItemKey).forEach(function (k) { var p = keyParts(k); (idel[p.kind] = idel[p.kind] || []).push(p.id); });
+    for (var dk in idel) { var e5 = (await sb.from('household_items').delete().eq('household_id', h).eq('kind', dk).in('item_id', idel[dk])).error; if (e5) throw e5; }
     meta[me] = { hid: h, b: pb.next, s: ps.next }; saveMeta(meta);
     S.state = 'ok'; S.err = ''; S.last = new Date();
     window.dispatchEvent(new Event('collection:synced'));
@@ -207,7 +231,7 @@ function subscribe() {
     if (!S.hid) return;
     var f = 'household_id=eq.' + S.hid;
     chan = sb.channel('hh-' + S.hid);
-    ['user_bottles', 'household_colls', 'household_settings', 'members'].forEach(function (t) {
+    ['user_bottles', 'household_colls', 'household_items', 'members'].forEach(function (t) {
       chan.on('postgres_changes', { event: '*', schema: 'public', table: t, filter: f }, function () { kick(600); });
     });
     chan.subscribe();

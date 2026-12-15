@@ -12,19 +12,50 @@ function canon(x) {
   return '{' + Object.keys(x).sort().map(function (k) { return JSON.stringify(k) + ':' + canon(x[k]); }).join(',') + '}';
 }
 /* three-way merge by key: local/cloud are {key: canonical-json}, shadow = what both sides agreed on last time.
-   Cloud-only -> pull. Local-only -> push. Differ: changed locally since shadow -> local wins (push), else pull. */
-function plan(local, shadow, cloud) {
-  var push = [], pull = [], next = {}, ids = {};
+   Cloud-only -> pull. Local-only -> push. Differ: changed locally since shadow -> local wins (push), else pull.
+   Deletes use the shadow: a key the shadow had that is now missing on one side was deleted there.
+     missing in cloud, local unchanged since shadow -> pullDel (delete locally)
+     missing locally, cloud unchanged since shadow  -> pushDel (delete in the cloud)
+     deleted on one side but edited on the other    -> the edit wins (the key is kept)
+     no shadow entry -> absence just means "created on the other side" (old behaviour).
+   opts.maxDelete: if more deletes than that would travel in one direction, they are undone instead (a cleared
+   browser or a wiped cloud must not wipe the other side). */
+function plan(local, shadow, cloud, opts) {
+  var push = [], pull = [], pushDel = [], pullDel = [], next = {}, ids = {};
   Object.keys(local).concat(Object.keys(cloud)).forEach(function (k) { ids[k] = 1; });
   Object.keys(ids).forEach(function (k) {
     var l = local[k], c = cloud[k], sh = shadow[k];
-    if (c === undefined) { push.push(k); next[k] = l; }
-    else if (l === undefined) { pull.push(k); next[k] = c; }
+    if (l === undefined && c === undefined) return;
+    if (c === undefined) {
+      if (sh !== undefined && l === sh) pullDel.push(k);
+      else { push.push(k); next[k] = l; }
+    } else if (l === undefined) {
+      if (sh !== undefined && c === sh) pushDel.push(k);
+      else { pull.push(k); next[k] = c; }
+    }
     else if (l === c) { next[k] = c; }
     else if (l !== sh) { push.push(k); next[k] = l; }
     else { pull.push(k); next[k] = c; }
   });
-  return { push: push, pull: pull, next: next };
+  var max = opts && opts.maxDelete;
+  if (max != null && pushDel.length > max) { pushDel.forEach(function (k) { pull.push(k); next[k] = cloud[k]; }); pushDel = []; }
+  if (max != null && pullDel.length > max) { pullDel.forEach(function (k) { push.push(k); next[k] = local[k]; }); pullDel = []; }
+  return { push: push, pull: pull, pushDel: pushDel, pullDel: pullDel, next: next };
+}
+/* friends are read-only on shared data: the cloud always wins and nothing is pushed */
+function planReadOnly(local, cloud) {
+  var pull = [], pullDel = [], next = {};
+  Object.keys(cloud).forEach(function (k) { next[k] = cloud[k]; if (local[k] !== cloud[k]) pull.push(k); });
+  Object.keys(local).forEach(function (k) { if (cloud[k] === undefined) pullDel.push(k); });
+  return { push: [], pull: pull, pushDel: [], pullDel: pullDel, next: next };
+}
+/* a friend can still adopt registry bottles / add bottles for their own Have/Want. Those stay on this device
+   (they cannot be saved to the household); everything else in the settings row comes from the cloud. */
+function friendSettings(localCustomBottles, row) {
+  var cloud = (row && row.custom_bottles) || [], have = {};
+  cloud.forEach(function (b) { have[b.id] = 1; });
+  var keep = (localCustomBottles || []).filter(function (b) { return b && !have[b.id]; });
+  return { custom_colls: (row && row.custom_colls) || [], custom_bottles: cloud.concat(keep), extra: (row && row.extra) || {}, edits: (row && row.edits) || {}, budget: Number(row && row.budget) || 0 };
 }
 var STATUSES = ['Active', 'Watch', 'Paused', 'Complete', 'Archive'];
 function numOrNull(v) { return v !== '' && v != null && isFinite(Number(v)) ? Number(v) : null; }
@@ -36,7 +67,7 @@ function collObj(o) { return { status: STATUSES.indexOf(o && o.status) >= 0 ? o.
 function settingsObj(U) {
   return { custom_colls: U.customColls || [], custom_bottles: U.customBottles || [], extra: U.extra || {}, edits: U.cedits || {}, budget: Number(U.budget) || 0 };
 }
-if (typeof module === 'object' && module.exports) module.exports = { canon: canon, plan: plan, bottleRow: bottleRow, collObj: collObj, settingsObj: settingsObj };
+if (typeof module === 'object' && module.exports) module.exports = { canon: canon, plan: plan, planReadOnly: planReadOnly, friendSettings: friendSettings, bottleRow: bottleRow, collObj: collObj, settingsObj: settingsObj };
 
 var SB_URL = 'https://mgzdloqhlprwyqocctah.supabase.co';
 var SB_KEY = 'sb_publishable_lSxkloXxgo1PFvvCVdTtYA_aViPpUn3';
@@ -47,6 +78,7 @@ if (!window.supabase || !A) return;
 
 var sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, flowType: 'pkce' } });
 var S = { session: null, hid: null, myName: '', role: '', members: [], peerRows: [], state: 'out', err: '', last: null, invite: '', note: '', view: '', email: '', recover: false };
+var MAXDEL = 25; /* most deletes one sync may send or accept in either direction */
 var busy = false, again = false, chan = null, tSave = null, tKick = null;
 
 function $(s) { return document.querySelector(s); }
@@ -102,7 +134,8 @@ async function reconcile() {
     var lb = {}, cb = {}, cbRows = {};
     Object.keys(U.bottles || {}).forEach(function (id) { lb[id] = canon(U.bottles[id]); });
     q[0].data.forEach(function (r) { if (r.user_id === me) { cb[r.bottle_id] = canon(r.data); cbRows[r.bottle_id] = r.data; } });
-    var pb = plan(lb, sh.b, cb);
+    var ro = S.role === 'friend';
+    var pb = plan(lb, sh.b, cb, { maxDelete: MAXDEL });
     /* shared: collection status/notes + settings */
     var ls = {}, cs = {}, csRows = {};
     Object.keys(U.colls || {}).forEach(function (id) { ls['c:' + id] = canon(collObj(U.colls[id])); });
@@ -110,16 +143,30 @@ async function reconcile() {
     if (!(lsS === canon(settingsObj({})) && sh.s.s === undefined)) ls.s = lsS; /* untouched defaults never overwrite the household's settings */
     q[1].data.forEach(function (r) { cs['c:' + r.coll_id] = canon({ status: r.status, note: r.note }); csRows['c:' + r.coll_id] = r; });
     if (q[2].data) cs.s = canon(settingsObj({ customColls: q[2].data.custom_colls, customBottles: q[2].data.custom_bottles, extra: q[2].data.extra, cedits: q[2].data.edits, budget: q[2].data.budget }));
-    var ps = plan(ls, sh.s, cs);
+    var ps, fs = null, fsChanged = false;
+    if (ro) {
+      var lsx = Object.assign({}, ls), csx = Object.assign({}, cs); delete lsx.s; delete csx.s;
+      ps = planReadOnly(lsx, csx);
+      if (cs.s !== undefined) { ps.next.s = cs.s; fs = friendSettings(U.customBottles, q[2].data); fsChanged = canon(settingsObj(U)) !== canon(settingsObj({ customColls: fs.custom_colls, customBottles: fs.custom_bottles, extra: fs.extra, cedits: fs.edits, budget: fs.budget })); }
+    } else {
+      ps = plan(ls, sh.s, cs, { maxDelete: MAXDEL });
+      var si = ps.pullDel.indexOf('s'); /* the settings row is never deleted: recreate it */
+      if (si >= 0) { ps.pullDel.splice(si, 1); ps.push.push('s'); ps.next.s = ls.s; }
+      si = ps.pushDel.indexOf('s'); if (si >= 0) ps.pushDel.splice(si, 1);
+    }
 
     /* apply pulls to a copy of the local data */
-    if (pb.pull.length || ps.pull.length) {
+    if (pb.pull.length || ps.pull.length || pb.pullDel.length || ps.pullDel.length || fsChanged) {
       var nu = JSON.parse(JSON.stringify(U));
       pb.pull.forEach(function (id) { nu.bottles = nu.bottles || {}; nu.bottles[id] = cbRows[id]; });
+      pb.pullDel.forEach(function (id) { if (nu.bottles) delete nu.bottles[id]; });
+      ps.pullDel.forEach(function (k) { if (k.slice(0, 2) === 'c:' && nu.colls) delete nu.colls[k.slice(2)]; });
       ps.pull.forEach(function (k) {
+        if (k === 's' && ro) return;
         if (k === 's') { var s = q[2].data; nu.customColls = s.custom_colls; nu.customBottles = s.custom_bottles; nu.extra = s.extra; nu.cedits = s.edits || {}; nu.budget = Number(s.budget) || 0; }
         else { var r = csRows[k], id = k.slice(2); nu.colls = nu.colls || {}; nu.colls[id] = r.status ? { status: r.status, note: r.note } : { note: r.note }; }
       });
+      if (fsChanged) { nu.customColls = fs.custom_colls; nu.customBottles = fs.custom_bottles; nu.extra = fs.extra; nu.cedits = fs.edits; nu.budget = fs.budget; }
       A.replace(nu);
     }
     /* push local changes */
@@ -130,6 +177,11 @@ async function reconcile() {
         var e1 = (await sb.from('user_bottles').upsert(rows.slice(i, i + 200), { onConflict: 'household_id,user_id,bottle_id' })).error; if (e1) throw e1;
       }
     }
+    for (var di = 0; di < pb.pushDel.length; di += 200) {
+      var e0 = (await sb.from('user_bottles').delete().eq('household_id', h).eq('user_id', me).in('bottle_id', pb.pushDel.slice(di, di + 200))).error; if (e0) throw e0;
+    }
+    var cd = ps.pushDel.filter(function (k) { return k.slice(0, 2) === 'c:'; }).map(function (k) { return k.slice(2); });
+    if (cd.length) { var e4 = (await sb.from('household_colls').delete().eq('household_id', h).in('coll_id', cd)).error; if (e4) throw e4; }
     var cp = ps.push.filter(function (k) { return k !== 's'; });
     if (cp.length) {
       rows = cp.map(function (k) { var o = collObj(U.colls[k.slice(2)]); return { household_id: h, coll_id: k.slice(2), status: o.status, note: o.note, updated_at: now }; });
@@ -218,9 +270,10 @@ function openPanel(keep) {
     var ppl = S.members.map(function (m) { return esc(m.display_name || 'Member') + (m.user_id === uid() ? ' (you)' : '') + ' <span class="muted small">' + esc(m.role) + '</span>'; }).join('<br>');
     h += '<h3>Sync</h3><p class="small">Signed in as ' + who + '.<br>' + (S.state === 'error' ? '<span style="color:var(--red)">Problem: ' + esc(S.err) + '</span>' : (S.last ? 'Last synced ' + esc(S.last.toLocaleTimeString()) + '.' : 'Syncing…')) + '</p>' +
       '<div class="card small"><b>Household members</b><br>' + ppl + '</div>' +
+      (S.role === 'friend' ? '<p class="small muted">You are a friend of this household: your own Have/Want is saved and shared, but collection edits stay on this device only.</p>' : '') +
       '<form data-syform="name"><label>Your name</label><div class="row"><input name="who" value="' + esc(S.myName) + '" required><button type="submit">Save</button></div></form>';
     if (S.role === 'owner') {
-      h += '<form data-syform="invite" style="margin-top:1rem"><label>Invite someone</label><div class="row"><select name="role"><option value="member">Household member (shares collections)</option><option value="friend">Friend</option></select><button type="submit">Make invite code</button></div>' +
+      h += '<form data-syform="invite" style="margin-top:1rem"><label>Invite someone</label><div class="row"><select name="role"><option value="member">Household member (shares collections)</option><option value="friend">Friend (read-only)</option></select><button type="submit">Make invite code</button></div>' +
         (S.invite ? '<p class="small">Code: <b style="user-select:all">' + esc(S.invite) + '</b><br><span class="muted">Single use, valid 7 days. Send it privately.</span></p>' : '') + '</form>';
     }
     h += pwDetails();

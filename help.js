@@ -70,7 +70,14 @@
   var SECTIONS = [
     ['Get started', true,
       '<p>Open <b>Dashboard</b> and pick a collection. Each one lists its goals and the bottles that count toward them.</p>' +
-      '<ul><li>Tap <b>Have</b> on a bottle you own.</li><li>Tap <b>Want</b> on one you are after. It lands on your <b>Wishlist</b>.</li><li>Use <b>Catalog</b> to find any bottle the site knows about.</li></ul>'],
+      '<ul><li>Tap <b>Have</b> on a bottle you own.</li><li>Tap <b>Want</b> on one you are after. It lands on your <b>Wishlist</b>.</li><li>Use <b>Catalog</b> to find any bottle: the Handbook\'s, plus about 22,000 domestic whiskeys from the federal label registry.</li></ul>'],
+    ['Catalog and label registry', false,
+      '<p>The Catalog lists the Handbook bottles plus <b>the TTB label registry</b>: every domestic whiskey label approved by the federal government (bourbon, rye, corn, malt and other American whiskey; no imports or flavored). Untick the box above the list to hide the registry.</p>' +
+      '<ul><li>The registry shows what <b>exists</b>, not what is for sale. It has no price, proof or age.</li>' +
+      '<li>Tap <b>Have</b>, <b>Want</b> or <b>+ Coll.</b> on a registry bottle and it is copied into your household\'s own bottles. After that it works like any other bottle, and you both see it.</li>' +
+      '<li>Open <b>Details</b> on it to add proof, age, year and distillery as you learn them.</li>' +
+      '<li>You can also search the registry from <b>Add bottle</b> inside a collection and from <b>Should I buy?</b>.</li>' +
+      '<li>Can\'t find a bottle? Use <b>New bottle</b> to create it.</li></ul>'],
     ['Collections and goals', false,
       '<p>A collection has one or more goals, such as a set to complete. The first goal is the main one. Progress bars show how much of each goal you have.</p>' +
       '<p>A collection is <b>Active</b> when you are working on it. Active collections are what <b>Should I buy?</b> measures against. You and your household share each collection\'s status.</p>'],
@@ -78,7 +85,8 @@
       '<p>Search for a bottle and get a verdict against your collections.</p>' +
       '<ul><li><span class="vtag b">BUY</span> It fills your main goal in an active collection and nobody in your household owns it.</li>' +
       '<li><span class="vtag m">MAYBE</span> It is an extra or optional bottle, or its collection is not active.</li>' +
-      '<li><span class="vtag p">PASS</span> It is already owned, fits no collection, or its collection is complete or archived.</li></ul>'],
+      '<li><span class="vtag p">PASS</span> It is already owned, fits no collection, or its collection is complete or archived.</li></ul>' +
+      '<p>Type a <b>shelf price</b> (all-in) to compare it with the max you set for that bottle. The price check is shown beside the verdict and never changes it: the verdict is about fit, not price.</p>'],
     ['Edit anything', false,
       '<p>Open a collection and choose <b>Edit collection</b> to change its name, notes, completion rule and goals. Each bottle has an <b>Edit</b> button to change its role or move it between goals, or remove it.</p>' +
       '<p>You can hide a Handbook collection. Restore it from <b>Settings</b>. <b>Reset to Handbook</b> undoes your changes to one collection.</p>'],

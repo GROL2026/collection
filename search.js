@@ -104,7 +104,42 @@ function rank(list, q, opts) {
   return out.slice(0, lim);
 }
 
-var api = { norm: norm, words: words, qwords: qwords, dist: dist, entry: entry, rank: rank };
+/* Match a product title from a barcode database ("Weller Antique 107 Kentucky Straight Wheated Bourbon 750ml") against bottle
+   names: the opposite direction to rank(), since a title carries many extra words. An entry matches when most of its
+   meaningful name words appear in the title. Returns [{ref, score, cover}] best first. */
+var GEN = { bourbon: 1, whiskey: 1, whisky: 1, kentucky: 1, straight: 1, the: 1, of: 1, and: 1, ml: 1, l: 1, liter: 1, litre: 1, bottle: 1,
+  abv: 1, usa: 1, american: 1, spirits: 1, spirit: 1, distillery: 1, co: 1, company: 1, tennessee: 1, pf: 1, pk: 1, pack: 1 };
+function titleWords(t) {
+  var ws = words(t), out = {};
+  ws.forEach(function (w, i) {
+    if (/^\d+$/.test(w) && /^(ml|l|liter|litre|oz|cl)$/.test(ws[i + 1] || '')) return;   /* bottle size */
+    if (!GEN[w]) out[w] = 1;
+  });
+  return out;
+}
+function matchTitle(list, title, opts) {
+  opts = opts || {};
+  var tw = titleWords(title), tk = Object.keys(tw), out = [];
+  if (!tk.length) return [];
+  for (var k = 0; k < list.length; k++) {
+    var e = list[k], mw = e.nameToks.filter(function (w) { return !GEN[w] && (w.length >= 3 || /^\d+$/.test(w)); });
+    if (!mw.length) continue;
+    var hits = 0;
+    for (var i = 0; i < mw.length; i++) {
+      var w = mw[i];
+      if (tw[w]) { hits++; continue; }
+      if (opts.fuzzy !== false && w.length >= 5 && !/^\d+$/.test(w)) { for (var j = 0; j < tk.length; j++) if (Math.abs(tk[j].length - w.length) <= 1 && dist(w, tk[j], 1) <= 1) { hits++; break; } }
+    }
+    var cover = hits / mw.length;
+    if (cover < 0.6 || (hits < 2 && (opts.strict || !(mw.length === 1 && mw[0].length >= 5)))) continue;
+    var unexplained = tk.filter(function (w) { return e.toks.indexOf(w) < 0; }).length;   /* title words this bottle doesn't account for */
+    out.push({ ref: e.ref, cover: cover, score: cover * 10 + hits - (mw.length - hits) * 0.5 - unexplained * 0.25 + e.boost * 0.3 });
+  }
+  out.sort(function (a, b) { return b.score - a.score; });
+  return out.slice(0, opts.limit || 6);
+}
+
+var api = { norm: norm, words: words, qwords: qwords, dist: dist, entry: entry, rank: rank, matchTitle: matchTitle };
 if (typeof module === 'object' && module.exports) module.exports = api;
 if (root) root.CollectionSearch = api;
 })(typeof window !== 'undefined' ? window : null);

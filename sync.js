@@ -130,11 +130,13 @@ window.CollectionSync = {
     });
   },
   signedIn: function () { return !!S.hid; },
+  /* barcode lookup / save (Edge Function "identify"). Same contract as analyze. */
+  identify: function (body) { return window.CollectionSync.analyze(body, 'identify'); },
   /* live Claude analysis (Edge Function "analyze"). Resolves {status, data}; never rejects. */
-  analyze: async function (body) {
+  analyze: async function (body, fn) {
     if (!S.hid) return { status: 401, data: { error: 'signin' } };
     try {
-      var r = await sb.functions.invoke('analyze', { body: body });
+      var r = await sb.functions.invoke(fn || 'analyze', { body: body });
       if (!r.error) return { status: 200, data: r.data };
       var ctx = r.error.context, st = ctx && ctx.status ? ctx.status : 0, d = {};
       try { d = ctx && ctx.json ? await ctx.json() : {}; } catch (e) {}

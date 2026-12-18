@@ -10,7 +10,7 @@ if (!A || !S || !P) return;
 var esc = A.esc, money = A.money;
 var $ = function (s) { return document.querySelector(s); };
 var RKEY = 'collection.shop.recent', AKEY = 'collection.shop.ai', TTL = 7 * 864e5;
-var ST = { q: '', hi: 0, price: {}, ai: {}, regOpen: false };
+var ST = { q: '', hi: 0, price: {}, ai: {}, regOpen: false, scan: null, lastScan: null };
 var KN = { n: -1, list: [] }, REG = { list: null, building: false };
 
 function lsGet(k, d) { try { var v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }
@@ -84,7 +84,8 @@ function sugRow(id, i) {
 
 /* ---------- search view ---------- */
 var LAST = [];
-function results() {
+function results() { return scanHtml() + results0(); }
+function results0() {
   var q = ST.q.trim();
   if (!q) return emptyState();
   var kn = S.rank(known(), q, { limit: 12 }), ids = kn.map(function (r) { return r.ref; }), names = {};
@@ -92,7 +93,7 @@ function results() {
   var reg = [], rl = q.length >= 3 ? registry() : null;
   if (rl) reg = S.rank(rl, q, { limit: ST.regOpen ? 25 : 4, fuzzy: false }).map(function (r) { return r.ref; })
     .filter(function (id) { var b = A.bottle(id), gg = b && guideOf(b); return b && ids.indexOf(id) < 0 && !names[S.norm(b.name)] && !(gg && ids.indexOf(gg.id) >= 0); });
-  LAST = ids.concat(reg);
+  LAST = (ST.scan && ST.scan.cands ? ST.scan.cands : []).concat(ids, reg);
   var h = '';
   if (kn.length) h += '<p class="muted small skey">Number = collectability, 0\u2013100</p><div class="sugs">' + ids.map(sugRow).join('') + '</div>';
   if (reg.length) {
@@ -106,7 +107,7 @@ function results() {
 }
 function emptyState() {
   var h = '', p = P.get();
-  LAST = [];
+  LAST = ST.scan && ST.scan.cands ? ST.scan.cands.slice() : [];
   if (!P.isSet(p)) h += '<a class="card nudge" href="#/settings" data-sprof="1"><b>Tell us what you collect</b><span>30 seconds in Settings. "For you" scores and Claude\'s advice get personal.</span></a>';
   var rec = lsGet(RKEY, []).filter(function (id) { return A.bottle(id); }).slice(0, 4);
   if (rec.length) { h += '<h2>Recently checked</h2><div class="sugs">' + rec.map(function (id, i) { LAST.push(id); return sugRow(id, i); }).join('') + '</div>'; }
@@ -117,8 +118,72 @@ function emptyState() {
   h += '<h2>Browse all bottles</h2>' + A.browse();
   return h;
 }
+/* ---------- barcode scans (camera in scan.js) ---------- */
+function fmtUpc(u) { return u.length === 12 ? u[0] + ' ' + u.slice(1, 6) + ' ' + u.slice(6, 11) + ' ' + u[11] : u; }
+var SCANMSG = {
+  signin: 'Sign in (top right) to look up barcodes.', household: 'Join or create a household (sign-in panel) to look up barcodes.',
+  offline: 'No connection. Search by name instead.', bad_code: 'That doesn\'t read as a valid barcode. Try scanning again.', failed: 'The lookup failed. Try again, or search by name.'
+};
+function scanHtml() {
+  var sc = ST.scan; if (!sc) return '';
+  var h = '<div class="card scanbox"><div class="row spread"><b>Barcode ' + esc(fmtUpc(sc.upc)) + '</b><button type="button" class="ghost small" data-scancel="1">Cancel</button></div>';
+  if (sc.state === 'looking') h += '<div class="aiload"><span class="dots"><i></i><i></i><i></i></span> Looking it up\u2026</div>';
+  else if (sc.state === 'err') h += '<p class="small">' + esc(SCANMSG[sc.e] || SCANMSG.failed) + '</p>';
+  else {
+    if (sc.title) h += '<p>Looks like: <b>' + esc(sc.title) + '</b> <span class="muted small">(' + esc({ upcitemdb: 'UPCitemdb', openfoodfacts: 'Open Food Facts', claude: 'Claude, web search' }[sc.source] || sc.source) + ')</span></p>';
+    else h += '<p>' + (sc.limit ? 'Nobody has linked this barcode yet, and today\'s limit for Claude lookups is used up.' : 'Nobody has linked this barcode yet and the product databases don\'t know it.') + '</p>';
+    if (sc.cands && sc.cands.length) {
+      h += '<p class="small"><b>Tap the right bottle</b> and we\'ll remember this barcode for next time:</p><div class="sugs">' + sc.cands.map(function (id, i) { return sugRow(id, i); }).join('') + '</div>';
+      h += '<p class="small muted" style="margin-top:.5rem">Not listed? Search below and tap the right bottle.</p>';
+    } else h += '<p class="small muted">Search below and tap the right bottle; we\'ll remember this barcode for next time.</p>';
+  }
+  return h + '</div>';
+}
+function scanCands(title) {
+  var kn = S.matchTitle(known(), title, { limit: 5 }).map(function (r) { return r.ref; });
+  var rl = registry(), reg = rl ? S.matchTitle(rl, title, { limit: 3, fuzzy: false, strict: true }).map(function (r) { return r.ref; }) : [];
+  reg = reg.filter(function (id) { var b = A.bottle(id), gg = b && guideOf(b); return b && !(gg && kn.indexOf(gg.id) >= 0); });
+  return kn.concat(reg).slice(0, 6);
+}
+function repaint() { if (/^#\/bottles\/?$/.test(location.hash)) paintResults(); else location.hash = '#/bottles'; }
+async function lookup(code) {
+  ST.scan = { upc: String(code).replace(/\D/g, ''), state: 'looking', t: Date.now() }; ST.q = ''; repaint();
+  var sync = window.CollectionSync, sc = ST.scan;
+  if (!sync || !sync.signedIn()) { sc.state = 'err'; sc.e = 'signin'; return repaint(); }
+  var r = await sync.identify({ action: 'lookup', upc: sc.upc });
+  if (ST.scan !== sc) return;
+  if (r.status !== 200) { sc.state = 'err'; sc.e = (r.data && r.data.error) || 'failed'; return repaint(); }
+  var d = r.data;
+  if (d.upc) sc.upc = d.upc;
+  if (d.known) {
+    if (A.bottle(d.known.bottle_id) || A.colaReady()) {
+      if (A.bottle(d.known.bottle_id)) { ST.scan = null; ST.lastScan = { upc: sc.upc, id: d.known.bottle_id }; return open(d.known.bottle_id); }
+      ST.scan = null; ST.q = d.known.name; return repaint();   /* a bottle another household made: search its name */
+    }
+    return A.loadCola(function () { if (A.bottle(d.known.bottle_id)) { ST.scan = null; ST.lastScan = { upc: sc.upc, id: d.known.bottle_id }; open(d.known.bottle_id); } else { ST.scan = null; ST.q = d.known.name; repaint(); } });
+  }
+  sc.state = 'ready'; sc.title = (d.titles || [])[0] || ''; sc.source = d.source || ''; sc.limit = !!d.limit;
+  sc.cands = sc.title ? scanCands(sc.title) : [];
+  repaint();
+  if (sc.title && !A.colaReady()) A.loadCola(function () { if (ST.scan === sc) { sc.cands = scanCands(sc.title); repaint(); } });
+}
+/* the first bottle opened after a scan is the answer: remember the barcode for everyone */
+function linkScan(id) {
+  var sc = ST.scan; if (!sc || sc.state === 'looking' || !sc.upc) return;
+  if (Date.now() - (sc.t || 0) > 5 * 60e3) { ST.scan = null; return; }   /* a scan left pending for 5 minutes is stale */
+  ST.scan = null; ST.lastScan = { upc: sc.upc, id: id };
+  var b = A.bottle(id), sync = window.CollectionSync;
+  if (!b || !sync || !sync.signedIn()) return;
+  sync.identify({ action: 'save', upc: sc.upc, bottle_id: id, name: b.name, brand: b.brand || '', title: sc.title || '' }).then(function (r) {
+    A.toast(r.status === 200 ? 'Barcode saved: next scan opens ' + b.name : r.data && r.data.error === 'friend' ? 'Only household members can save barcodes.' : 'Couldn\'t save the barcode.');
+  });
+}
+window.CollectionShop = { lookup: lookup };
+
 function viewSearch() {
-  return '<div data-shop class="shop"><h1>Bottles</h1><div class="sbox"><input id="sq" type="search" value="' + esc(ST.q) + '" placeholder="Find a bottle" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="Search bottles">' +
+  var cam = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  return '<div data-shop class="shop"><h1>Bottles</h1><div class="sbox' + (cam ? ' hascam' : '') + '"><input id="sq" type="search" value="' + esc(ST.q) + '" placeholder="' + (cam ? 'Find or scan a bottle' : 'Find a bottle') + '" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="Search bottles">' +
+    (cam ? '<button type="button" class="sscan" data-sscan="1" aria-label="Scan a barcode" title="Scan a barcode"></button>' : '') +
     (ST.q ? '<button type="button" class="sclear" data-sclear="1" aria-label="Clear">\u00d7</button>' : '') + '</div><div id="sres" aria-live="polite">' + results() + '</div></div>';
 }
 function paintResults() { var r = $('#sres'); if (r) { r.innerHTML = results(); A.catPaint(); } var c = $('.sclear'); if (!!c !== !!ST.q) { var bx = $('.sbox'); if (bx) { if (ST.q && !c) bx.insertAdjacentHTML('beforeend', '<button type="button" class="sclear" data-sclear="1" aria-label="Clear">\u00d7</button>'); else if (!ST.q && c) c.remove(); } } }
@@ -316,6 +381,7 @@ function viewBottle(id) {
       h += '</div>';
     }
   }
+  if (ST.lastScan && ST.lastScan.id === id) h += '<p class="small muted">Opened from barcode ' + esc(fmtUpc(ST.lastScan.upc)) + '. <button type="button" class="linkbtn" data-srescan="1">Wrong bottle? Pick the right one</button></p>';
   h += '<div class="row" style="margin:.4rem 0 1rem"><button class="ghost" data-act="edit-b" data-b="' + esc(id) + '">Details, max price, notes</button></div></div>';
   return h;
 }
@@ -340,6 +406,7 @@ A.after(function (p) {
   if (p[2]) {
     var id = decodeURIComponent(p[2]);
     if (!A.bottle(id)) return;
+    if (ST.scan && ST.scan.state !== 'looking') { linkScan(id); ST.scan = null; A.render(); return; }   /* opened from the browse list while a scan waits: link it, redraw with the note */
     var rec = lsGet(RKEY, []).filter(function (x) { return x !== id; }); rec.unshift(id); lsSet(RKEY, rec.slice(0, 12));
     if (!ST.ai[id] || ST.ai[id].k !== aiKey(id, ST.price[id] || '')) {
       var c = aiCacheGet(aiKey(id, ST.price[id] || ''));
@@ -351,7 +418,7 @@ A.after(function (p) {
     if (i && !window.__shopNoFocus) { i.focus(); try { i.setSelectionRange(i.value.length, i.value.length); } catch (e) {} }
   }
 });
-function open(id) { ST.hi = 0; location.hash = '#/bottles/' + encodeURIComponent(id); }
+function open(id) { ST.hi = 0; linkScan(id); location.hash = '#/bottles/' + encodeURIComponent(id); }
 
 /* ---------- events ---------- */
 document.addEventListener('input', function (e) {
@@ -372,7 +439,9 @@ document.addEventListener('change', function (e) {
   var y = window.scrollY; $('#app').innerHTML = viewBottle(id); window.scrollTo(0, y);
 });
 document.addEventListener('click', function (e) {
-  var t = e.target.closest('[data-sopen],[data-sclear],[data-smore],[data-sask],[data-sprof]'); if (!t) return;
+  var t = e.target.closest('[data-sopen],[data-sclear],[data-smore],[data-sask],[data-sprof],[data-scancel],[data-srescan]'); if (!t) return;
+  if (t.dataset.scancel) { ST.scan = null; paintResults(); return; }
+  if (t.dataset.srescan) { var ls = ST.lastScan; if (ls) { ST.scan = { upc: ls.upc, state: 'ready', title: '', cands: [], t: Date.now() }; ST.q = ''; location.hash = '#/bottles'; } return; }
   if (t.dataset.sopen) { e.preventDefault(); open(t.dataset.sopen); }
   else if (t.dataset.sclear) { ST.q = ''; var i = $('#sq'); if (i) { i.value = ''; i.focus(); } paintResults(); }
   else if (t.dataset.smore) { ST.regOpen = true; paintResults(); }

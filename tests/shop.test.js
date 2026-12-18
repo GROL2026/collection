@@ -66,3 +66,13 @@ test('guide data is well formed', () => {
   guide.forEach((g) => { assert.ok(!ids.has(g.id), 'dup ' + g.id); ids.add(g.id); assert.ok(g.sc >= 0 && g.sc <= 100); assert.ok(g.n && g.tk); });
   assert.ok(guide.length > 300);
 });
+
+test('barcode titles map to the right bottle', () => {
+  const t = (title) => S.matchTitle(L, title, { limit: 1 }).map((r) => r.ref.n)[0];
+  assert.strictEqual(t('Weller Antique 107 Kentucky Straight Wheated Bourbon Whiskey 750ml'), 'W.L. Weller Antique 107');
+  assert.strictEqual(t('Eagle Rare 10 Year Old Bourbon 750ml'), 'Eagle Rare 10 Year');
+  assert.strictEqual(t("Maker's Mark 46 750ml"), "Maker's 46");
+  assert.strictEqual(t('Elijah Craig Barrel Proof Bourbon'), 'Elijah Craig Barrel Proof (batch)');
+  assert.strictEqual(t('Old Forester 1920 Prohibition Style 750 ML'), 'Old Forester 1920 Prohibition Style');
+  assert.strictEqual(S.matchTitle(L, 'Organic Apple Juice 1L').length, 0);
+});

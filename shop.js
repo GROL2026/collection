@@ -10,7 +10,7 @@ if (!A || !S || !P) return;
 var esc = A.esc, money = A.money;
 var $ = function (s) { return document.querySelector(s); };
 var RKEY = 'collection.shop.recent', AKEY = 'collection.shop.ai', TTL = 7 * 864e5;
-var ST = { q: '', hi: 0, price: {}, ai: {}, regOpen: false, scan: null, lastScan: null };
+var ST = { q: '', hi: 0, price: {}, ai: {}, regOpen: false, scan: null, lastScan: null, labelFor: {} };
 var KN = { n: -1, list: [] }, REG = { list: null, building: false };
 
 function lsGet(k, d) { try { var v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }
@@ -122,10 +122,23 @@ function emptyState() {
 function fmtUpc(u) { return u.length === 12 ? u[0] + ' ' + u.slice(1, 6) + ' ' + u.slice(6, 11) + ' ' + u[11] : u; }
 var SCANMSG = {
   signin: 'Sign in (top right) to look up barcodes.', household: 'Join or create a household (sign-in panel) to look up barcodes.',
-  offline: 'No connection. Search by name instead.', bad_code: 'That doesn\'t read as a valid barcode. Try scanning again.', failed: 'The lookup failed. Try again, or search by name.'
+  offline: 'No connection. Search by name instead.', bad_code: 'That doesn\'t read as a valid barcode. Try scanning again.', failed: 'The lookup failed. Try again, or search by name.',
+  not_configured: 'Reading labels needs Claude, which isn\'t switched on yet.', limit: 'Today\'s limit for Claude lookups is used up. Scan the barcode or search by name.',
+  busy: 'Claude is busy right now. Try the photo again in a minute.', bad_image: 'That photo couldn\'t be sent. Try again.', bad_key: 'The site\'s Anthropic API key was rejected.',
+  unreadable: 'Claude couldn\'t read that label.'
 };
+/* what was read from a label photo, as one line (shown on the card and sent to Claude's analysis) */
+function labelLine(L) {
+  if (!L) return '';
+  var x = [];
+  if (L.proof) x.push(L.proof + ' proof'); if (L.age) x.push(L.age); if (L.batch) x.push('Batch ' + L.batch); if (L.year) x.push(L.year);
+  if (L.barrel) x.push('Barrel ' + L.barrel); else if (L.single_barrel) x.push('Single barrel');
+  if (L.store_pick) x.push('Store pick: ' + L.store_pick); if (L.other) x.push(L.other);
+  return x.join(' \u00b7 ');
+}
 function scanHtml() {
   var sc = ST.scan; if (!sc) return '';
+  if (sc.kind === 'label') return labelHtml(sc);
   var h = '<div class="card scanbox"><div class="row spread"><b>Barcode ' + esc(fmtUpc(sc.upc)) + '</b><button type="button" class="ghost small" data-scancel="1">Cancel</button></div>';
   if (sc.state === 'looking') h += '<div class="aiload"><span class="dots"><i></i><i></i><i></i></span> Looking it up\u2026</div>';
   else if (sc.state === 'err') h += '<p class="small">' + esc(SCANMSG[sc.e] || SCANMSG.failed) + '</p>';
@@ -138,6 +151,47 @@ function scanHtml() {
     } else h += '<p class="small muted">Search below and tap the right bottle; we\'ll remember this barcode for next time.</p>';
   }
   return h + '</div>';
+}
+function labelHtml(sc) {
+  var h = '<div class="card scanbox"><div class="row" style="flex-wrap:nowrap;align-items:flex-start">' + (sc.thumb ? '<img class="scthumb" alt="" src="' + sc.thumb + '">' : '') +
+    '<div class="grow"><div class="row spread"><b>Label photo</b><button type="button" class="ghost small" data-scancel="1">Cancel</button></div>';
+  if (sc.state === 'looking') h += '<div class="aiload"><span class="dots"><i></i><i></i><i></i></span> Claude is reading the label\u2026</div>';
+  else if (sc.state === 'err') h += '<p class="small">' + esc(SCANMSG[sc.e] || SCANMSG.failed) + (sc.why ? ' ' + esc(sc.why) : '') + '</p>';
+  else {
+    var L = sc.label, ln = labelLine(L);
+    h += '<p style="margin:.2rem 0">Read: <b>' + esc(sc.title) + '</b>' + (L.confidence && L.confidence !== 'high' ? ' <span class="muted small">(' + esc(L.confidence) + ' confidence)</span>' : '') + '</p>' +
+      (ln ? '<div class="lchips">' + ln.split(' \u00b7 ').map(function (x) { return '<span class="tag">' + esc(x) + '</span>'; }).join('') + '</div>' : '');
+  }
+  h += '</div></div>';
+  if (sc.state === 'ready') {
+    if (sc.cands && sc.cands.length) h += '<p class="small"><b>Tap the right bottle</b>; what was read from the label goes with it:</p><div class="sugs">' + sc.cands.map(function (id, i) { return sugRow(id, i); }).join('') + '</div><p class="small muted" style="margin-top:.5rem">Not listed? Search below.</p>';
+    else h += '<p class="small muted">No matching bottle yet. Search below, or add it with <b>+ New bottle</b>.</p>';
+  }
+  return h + '</div>';
+}
+/* shrink the photo for the on-screen thumbnail */
+function thumbOf(data, cb) {
+  var img = new Image();
+  img.onload = function () { var k = 128 / Math.max(img.width, img.height), c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); cb(c.toDataURL('image/jpeg', 0.7)); };
+  img.onerror = function () { cb(''); };
+  img.src = data;
+}
+async function label(data) {
+  var sc = ST.scan = { kind: 'label', state: 'looking', t: Date.now(), thumb: '' }; ST.q = ''; repaint();
+  thumbOf(data, function (t) { sc.thumb = t; if (ST.scan === sc) repaint(); });
+  var sync = window.CollectionSync;
+  if (!sync || !sync.signedIn()) { sc.state = 'err'; sc.e = 'signin'; return repaint(); }
+  var r = await sync.identify({ action: 'label', image: data });
+  if (ST.scan !== sc) return;
+  if (r.status !== 200 || !r.data || !r.data.label) { sc.state = 'err'; sc.e = (r.data && r.data.error) || 'failed'; return repaint(); }
+  var L = r.data.label;
+  if (!L.found) { sc.state = 'err'; sc.e = 'unreadable'; sc.why = L.other || 'Try again closer, straight on, without glare.'; return repaint(); }
+  sc.label = L; sc.state = 'ready';
+  sc.title = L.full_name || ((L.brand ? L.brand + ' ' : '') + L.name);
+  var q = sc.title + (L.age && sc.title.indexOf(L.age) < 0 ? ' ' + L.age : '');
+  sc.cands = scanCands(q);
+  repaint();
+  if (!A.colaReady()) A.loadCola(function () { if (ST.scan === sc) { sc.cands = scanCands(q); repaint(); } });
 }
 function scanCands(title) {
   var kn = S.matchTitle(known(), title, { limit: 5 }).map(function (r) { return r.ref; });
@@ -169,7 +223,9 @@ async function lookup(code) {
 }
 /* the first bottle opened after a scan is the answer: remember the barcode for everyone */
 function linkScan(id) {
-  var sc = ST.scan; if (!sc || sc.state === 'looking' || !sc.upc) return;
+  var sc = ST.scan; if (!sc || sc.state === 'looking') return;
+  if (sc.kind === 'label') { if (sc.label) ST.labelFor[id] = sc.label; ST.scan = null; return; }   /* label details travel with the bottle */
+  if (!sc.upc) { ST.scan = null; return; }
   if (Date.now() - (sc.t || 0) > 5 * 60e3) { ST.scan = null; return; }   /* a scan left pending for 5 minutes is stale */
   ST.scan = null; ST.lastScan = { upc: sc.upc, id: id };
   var b = A.bottle(id), sync = window.CollectionSync;
@@ -178,7 +234,7 @@ function linkScan(id) {
     A.toast(r.status === 200 ? 'Barcode saved: next scan opens ' + b.name : r.data && r.data.error === 'friend' ? 'Only household members can save barcodes.' : 'Couldn\'t save the barcode.');
   });
 }
-window.CollectionShop = { lookup: lookup };
+window.CollectionShop = { lookup: lookup, label: label };
 
 function viewSearch() {
   var cam = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
@@ -222,7 +278,7 @@ function quick(b, g, cf, fy, price) {
     why = (fy.pros[0] || fy.cons[0]) + (fy.pros[0] && fy.cons[0] ? '; ' + fy.cons[0].charAt(0).toLowerCase() + fy.cons[0].slice(1) : '') + '.';
   } else if (g) {
     call = g.sc >= 70 ? 'grab' : g.sc >= 45 ? 'consider' : 'pass';
-    head = band(g.sc)[1]; why = g.tk;
+    head = 'Rated ' + band(g.sc)[1].toLowerCase() + ' (' + g.sc + '/100)'; why = g.tk;
   } else { call = 'consider'; head = 'No built-in rating yet'; why = 'This label isn\'t in the built-in guide. Claude\'s analysis covers it.'; }
   var pr = Number(price) || 0, ms = g && g.msrp;
   if (pr && ms && pr > ms * 1.5 && call === 'grab') { call = 'consider'; why += ' But ' + money(pr) + ' is well over typical retail (about ' + money(ms) + ').'; }
@@ -230,7 +286,7 @@ function quick(b, g, cf, fy, price) {
 }
 
 /* ---------- Claude ---------- */
-function aiKey(id, price) { var p = P.get(); return 'v2:' + id + '|' + (Number(price) || '') + '|' + JSON.stringify(P.forAI(p)); }
+function aiKey(id, price) { var p = P.get(); return 'v2:' + id + (ST.labelFor[id] ? '#' + labelLine(ST.labelFor[id]) : '') + '|' + (Number(price) || '') + '|' + JSON.stringify(P.forAI(p)); }
 function aiCacheGet(k) { var c = lsGet(AKEY, {}), e = c[k]; return e && Date.now() - e.t < TTL ? e.d : null; }
 function aiCachePut(k, d) {
   var c = lsGet(AKEY, {}); c[k] = { t: Date.now(), d: d };
@@ -245,7 +301,7 @@ function aiBody(id, price, fresh) {
       labelYears: b.y1 ? b.y1 + (b.y2 && b.y2 !== b.y1 ? '-' + b.y2 : '') : '', src: b.src || (b.custom ? 'custom' : 'handbook'),
       guide: g ? { score: g.sc, take: g.tk, release: RL.rel[g.rel], availability: RL.av[g.av], msrp: g.msrp } : null },
     profile: P.forAI(P.get()),
-    context: { have: cf.st === 'own', want: A.mine(id) === 'want', owner: cf.owners.join(' and '), price: Number(price) || null, max: Number(d.max) || null, verdict: cf.v,
+    context: { label: labelLine(ST.labelFor[id]), have: cf.st === 'own', want: A.mine(id) === 'want', owner: cf.owners.join(' and '), price: Number(price) || null, max: Number(d.max) || null, verdict: cf.v,
       collections: cf.rows.map(function (r) { return { name: r.c.name, status: r.status, inGoal: r.inGoal, progress: r.goal ? r.own + ' of ' + r.tot + ' owned' : '' }; }) }
   };
 }
@@ -301,9 +357,11 @@ function viewBottle(id) {
   }
   if (!b) return '<div data-shop class="shop"><p><a href="#/bottles">\u2190 Search</a></p><div class="empty">That bottle isn\'t in the catalog.</div></div>';
   var g = guideOf(b), RL = A.guideInfo(), price = ST.price[id] || '', p = P.get(), cf = collFit(g && g.via ? g.id : id), d = A.detail(id);
-  var fy = P.fit(p, b, g, price), a = ST.ai[id], ai = a && a.s === 'done' ? a.d.result : null, q = quick(b, g, cf, fy, price);
+  var LB = ST.labelFor[id], lpf = LB && parseFloat(LB.proof);
+  var fy = P.fit(p, lpf && !b.proof ? Object.assign({}, b, { proof: lpf }) : b, g, price), a = ST.ai[id], ai = a && a.s === 'done' ? a.d.result : null, q = quick(b, g, cf, fy, price);
   var call = ai ? ai.call : q.call, head = ai ? ai.headline : q.head, why = ai ? ai.why : q.why, s = A.mine(id), hs = A.state(id);
   var h = '<div data-shop class="shop sb"><div class="crumb"><a href="#/bottles">\u2190 Search</a></div><h1 class="bname">' + esc(b.name) + '</h1><div class="meta">' + esc(meta(b, g)) + '</div>';
+  if (LB) h += '<div class="lchips" style="margin-top:.4rem"><span class="small muted">From your label photo:</span>' + labelLine(LB).split(' \u00b7 ').map(function (x) { return '<span class="tag">' + esc(x) + '</span>'; }).join('') + '</div>';
   /* actions */
   h += '<div class="sact"><button class="tg own big' + (hs === 'own' ? ' on' : '') + '" data-act="own" data-b="' + esc(id) + '">' + (hs === 'own' ? '\u2713 Have it' : 'Have it') + '</button>' +
     '<button class="tg want big' + (s === 'want' ? ' on' : '') + '" data-act="want" data-b="' + esc(id) + '">' + (s === 'want' ? '\u2605 Wanted' : 'Want it') + '</button>' +

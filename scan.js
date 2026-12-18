@@ -1,5 +1,6 @@
-/* Barcode scanner for the Bottles tab (phones and laptops with a camera). Opens the rear camera full screen, reads a UPC/EAN
-   barcode and hands the number to CollectionShop.lookup(). Uses the browser's built-in BarcodeDetector where there is one
+/* Barcode and label scanner for the Bottles tab (phones and laptops with a camera). Opens the rear camera full screen, reads a
+   UPC/EAN barcode and hands the number to CollectionShop.lookup(); or, on "Photo of label", grabs the frame and hands the picture
+   to CollectionShop.label() for Claude to read. Uses the browser's built-in BarcodeDetector where there is one
    (Chrome on Android); elsewhere (iPhone Safari, Firefox) it loads the ZXing decoder from vendor/ the first time it is needed.
    The camera needs https (or localhost). */
 (function () {
@@ -32,10 +33,21 @@ function ui() {
   dlg = document.createElement('dialog'); dlg.id = 'scanner'; dlg.setAttribute('aria-label', 'Scan a barcode');
   dlg.innerHTML = '<div class="scwrap"><video playsinline muted autoplay></video><div class="scframe"><i></i></div>' +
     '<div class="sctop"><span id="scmsg">Point the camera at the barcode</span><button type="button" class="scclose" data-scx="1" aria-label="Close">\u00d7</button></div>' +
-    '<form class="scbot" id="scform"><input id="sccode" inputmode="numeric" pattern="[0-9 ]*" placeholder="Or type the barcode number" autocomplete="off" aria-label="Barcode number"><button class="primary">Look up</button></form></div>';
+    '<div class="scbot"><button type="button" class="scshot" data-scshot="1">Photo of label</button><input type="file" id="scfile" accept="image/*" capture="environment" hidden>' +
+    '<form class="scform" id="scform"><input id="sccode" inputmode="numeric" pattern="[0-9 ]*" placeholder="Or type the barcode number" autocomplete="off" aria-label="Barcode number"><button class="primary">Look up</button></form></div></div>';
   document.body.appendChild(dlg);
   video = $('video', dlg);
-  dlg.addEventListener('click', function (e) { if (e.target.closest('[data-scx]')) close(); });
+  dlg.addEventListener('click', function (e) {
+    if (e.target.closest('[data-scx]')) close();
+    else if (e.target.closest('[data-scshot]')) { if (stream && video && video.videoWidth) shoot(video, video.videoWidth, video.videoHeight); else $('#scfile', dlg).click(); }
+  });
+  $('#scfile', dlg).addEventListener('change', function (e) {
+    var f = e.target.files && e.target.files[0]; if (!f) return;
+    var img = new Image(), u = URL.createObjectURL(f);
+    img.onload = function () { URL.revokeObjectURL(u); shoot(img, img.naturalWidth, img.naturalHeight); };
+    img.onerror = function () { URL.revokeObjectURL(u); msg('That photo couldn\'t be opened. Try again.'); };
+    img.src = u; e.target.value = '';
+  });
   dlg.addEventListener('cancel', function (e) { e.preventDefault(); close(); });
   $('#scform', dlg).addEventListener('submit', function (e) {
     e.preventDefault();
@@ -45,6 +57,18 @@ function ui() {
     found(v);
   });
   return dlg;
+}
+/* label photo: scale the frame to at most 1600 px on the long side (enough to read small print) and hand it over as JPEG */
+function shoot(src, w, h) {
+  if (done || !w || !h) return;
+  var k = Math.min(1, 1600 / Math.max(w, h)), c = document.createElement('canvas');
+  c.width = Math.round(w * k); c.height = Math.round(h * k);
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  var data = c.toDataURL('image/jpeg', 0.85);
+  done = true;
+  try { if (navigator.vibrate) navigator.vibrate(40); } catch (e) {}
+  close();
+  if (window.CollectionShop) window.CollectionShop.label(data);
 }
 function msg(t) { var m = $('#scmsg', dlg); if (m) m.textContent = t; }
 function stop() {
@@ -86,7 +110,7 @@ async function native() {
 async function zxing() {
   msg('Loading the scanner\u2026');
   await loadZX();
-  msg('Point the camera at the barcode');
+  msg('Point at the barcode, or tap Photo of label');
   var reader = new window.ZXingBrowser.BrowserMultiFormatOneDReader();
   zxControls = await reader.decodeFromStream(stream, video, function (res) {
     if (!res) return;
@@ -97,12 +121,12 @@ async function zxing() {
 async function open() {
   ui(); done = false;
   $('#sccode', dlg).value = '';
-  msg('Point the camera at the barcode');
+  msg('Point at the barcode, or tap Photo of label');
   if (!dlg.open) dlg.showModal();
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
   } catch (e) {
-    msg(e && e.name === 'NotAllowedError' ? 'Camera blocked. Allow camera access for this site in your browser settings, or type the number below.' : 'No camera available. Type the number below.');
+    msg(e && e.name === 'NotAllowedError' ? 'Camera blocked. Allow camera access for this site in your browser settings, take a photo of the label, or type the number.' : 'No live camera here. Take a photo of the label, or type the barcode number.');
     return;
   }
   if (!dlg.open) return stop();   /* closed while asking for permission */

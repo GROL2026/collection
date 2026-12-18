@@ -5,6 +5,8 @@
 //                        3) only if those know nothing: Claude with web search -> {titles, ai:true}
 //                           (logged in public.ai_analyses as "upc:<code>", reused for 30 days, counts toward the daily limit)
 // action "save"   {upc, bottle_id, name, brand, title}: remembers which bottle a barcode is, for every user of the site.
+// action "label"  {image: data:image/jpeg;base64,...}: Claude reads a photo of the front label (brand, expression, proof, age,
+//                 batch, year, store pick). Logged in public.ai_analyses, counts toward the daily limit.
 // Signed-in household members only; "friend" members can look up but not save.
 // Secrets: ANTHROPIC_API_KEY (optional here: without it step 3 is skipped), AI_MODEL, AI_DAILY_LIMIT, as for "analyze".
 
@@ -84,6 +86,37 @@ async function askClaude(key: string, upc: string) {
   };
 }
 
+const LABEL_PROMPT = `This is a phone photo of a whiskey bottle, usually taken in a store. Read the front label carefully and identify the product.
+Answer with ONLY one JSON object:
+{"found": true|false, "brand": "", "name": "expression name without the brand", "full_name": "brand + expression as a shopper would say it",
+ "proof": "number as printed, or '' (convert ABV x2 if only ABV is shown)", "age": "e.g. '12 Year' or ''", "batch": "batch code or number as printed, or ''",
+ "year": "release or vintage year if printed, or ''", "single_barrel": true|false, "barrel": "barrel number if printed, or ''",
+ "store_pick": "store, club or private selection name if the label or a sticker shows one, or ''", "size": "", "other": "other notable label text (bottled-in-bond, warehouse, finish), or ''",
+ "confidence": "high"|"medium"|"low"}
+If it is not a whiskey label, or the text can't be read, set found false and say why in "other". Never guess text you can't see.`;
+
+async function readLabel(key: string, media: string, data: string) {
+  const body = { model: MODEL, max_tokens: 700, messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: media, data } }, { type: "text", text: LABEL_PROMPT }] }] };
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 60_000);
+  let res: Response;
+  try {
+    res = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", signal: ctl.signal, headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" }, body: JSON.stringify(body) });
+  } finally { clearTimeout(t); }
+  if (!res.ok) throw Object.assign(new Error("Claude API " + res.status), { status: res.status, detail: (await res.text()).slice(0, 300) });
+  const j = await res.json();
+  let text = "";
+  for (const b of j.content || []) if (b.type === "text") text += b.text;
+  const a = text.indexOf("{"), z = text.lastIndexOf("}");
+  const r = a >= 0 && z > a ? JSON.parse(text.slice(a, z + 1)) : { found: false };
+  const f = (k: string, m = 120) => str(r[k] == null ? "" : String(r[k]), m);
+  return {
+    r: { found: !!r.found, brand: f("brand"), name: f("name", 200), full_name: f("full_name", 200), proof: f("proof", 20), age: f("age", 40), batch: f("batch", 60), year: f("year", 20),
+      single_barrel: !!r.single_barrel, barrel: f("barrel", 40), store_pick: f("store_pick"), size: f("size", 30), other: f("other", 300),
+      confidence: ["high", "medium", "low"].includes(r.confidence) ? r.confidence : "low" },
+    inTok: j.usage?.input_tokens || 0, outTok: j.usage?.output_tokens || 0,
+  };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors(req) });
   if (req.method !== "POST") return reply(req, 405, { error: "method" });
@@ -100,6 +133,25 @@ Deno.serve(async (req) => {
 
   let body: any;
   try { body = await req.json(); } catch { return reply(req, 400, { error: "json" }); }
+  if (body?.action === "label") {
+    const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(typeof body.image === "string" ? body.image : "");
+    if (!m || m[2].length > 3_000_000) return reply(req, 400, { error: "bad_image" });
+    const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
+    if (!apiKey) return reply(req, 503, { error: "not_configured" });
+    const { count } = await admin.from("ai_analyses").select("id", { count: "exact", head: true }).eq("user_id", uid).eq("cached", false).gte("created_at", new Date(Date.now() - 864e5).toISOString());
+    if ((count || 0) >= DAILY) return reply(req, 429, { error: "limit", limit: DAILY });
+    try {
+      const a = await readLabel(apiKey, m[1], m[2]);
+      const { error: ie } = await admin.from("ai_analyses").insert({ user_id: uid, household_id: hid, cache_key: "label:" + crypto.randomUUID(), bottle_name: "Label photo: " + (a.r.full_name || a.r.name || "unreadable").slice(0, 250), model: MODEL, result: a.r, input_tokens: a.inTok, output_tokens: a.outTok, searches: 0 });
+      if (ie) console.error("log insert failed", ie.message);
+      return reply(req, 200, { label: a.r });
+    } catch (e: any) {
+      console.error("label read failed", e?.message, e?.detail || "");
+      const st = e?.status;
+      return reply(req, 502, { error: st === 401 ? "bad_key" : st === 429 || st === 529 ? "busy" : "failed" });
+    }
+  }
+
   const upc = normCode(body?.upc);
   if (!upc) return reply(req, 400, { error: "bad_code" });
 

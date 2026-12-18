@@ -86,3 +86,9 @@ The scan button in the Bottles search box reads a UPC/EAN with the camera (or a 
 3. Only if both know nothing: Claude with web search (cached 30 days in `ai_analyses` as `upc:<code>`, counts toward the daily limit).
 The first bottle tapped after a new scan is saved to `upc_map` for everyone (owners and members; friends can scan but not save).
 The card then says "Opened from barcode ... Wrong bottle?" so a bad link can be corrected.
+
+### Label photos
+"Photo of label" in the scanner (or a camera photo when live video is blocked) sends a JPEG of at most 1600 px to `identify`
+(action `label`). Claude reads brand, expression, proof, age, batch, year, barrel and store pick; the app matches the name to
+bottles, and the details travel to the chosen bottle's card and into `analyze` (`context.label`). Logged in `ai_analyses`
+as `label:<uuid>`, counts toward the daily limit, never cached (every photo is different). Photos are not stored.

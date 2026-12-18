@@ -64,14 +64,14 @@ function matches(r, f) {
   if (f.st === 'on' && r.st === 'gone') return false;
   if ((f.st === 'sealed' || f.st === 'open' || f.st === 'gone') && r.st !== f.st) return false;
   if (f.loc && (r.loc || '') !== f.loc) return false;
-  var hay = [r.name, r.loc, r.pick, r.batch, r.barrel, r.laser, r.src, r.notes, r.gone && r.gone.note].filter(Boolean).join(' ').toLowerCase();
+  var hay = [r.name, r.loc, r.pick, r.batch, r.bno, r.barrel, r.laser, r.src, r.notes, r.gone && r.gone.note].filter(Boolean).join(' ').toLowerCase();
   return String(f.q || '').toLowerCase().split(/\s+/).filter(Boolean).every(function (w) { return hay.indexOf(w) >= 0; });
 }
 function csvRows(list) {
-  var rows = [['Bottle', 'Status', 'Fill %', 'Location', 'Store pick', 'Barrel', 'Batch', 'Laser code', 'Proof', 'Size ml', 'Acquired', 'Bought from', 'Paid all-in', 'Replacement value', 'Value as of', 'Opened', 'Left shelf', 'Left shelf on', 'Left shelf note', 'Notes', 'Label photo', 'Receipt photo', 'Added by']];
+  var rows = [['Bottle', 'Status', 'Fill %', 'Location', 'Store pick', 'Barrel', 'Batch', 'Bottle no.', 'Laser code', 'Proof', 'Size ml', 'Acquired', 'Bought from', 'Paid all-in', 'Replacement value', 'Value as of', 'Opened', 'Left shelf', 'Left shelf on', 'Left shelf note', 'Notes', 'Label photo', 'Receipt photo', 'Added by']];
   list.forEach(function (r) {
     var g = r.gone || {}, ph = r.ph || {};
-    rows.push([r.name, STATES[r.st] || r.st, r.st === 'open' && r.fill != null ? r.fill : '', r.loc || '', r.pick || '', r.barrel || '', r.batch || '', r.laser || '', r.proof || '', r.size || '',
+    rows.push([r.name, STATES[r.st] || r.st, r.st === 'open' && r.fill != null ? r.fill : '', r.loc || '', r.pick || '', r.barrel || '', r.batch || '', r.bno || '', r.laser || '', r.proof || '', r.size || '',
       r.acq || '', r.src || '', r.cost != null ? r.cost : '', r.val != null ? r.val : '', r.valOn || '', r.opened || '', r.st === 'gone' ? g.why || '' : '', r.st === 'gone' ? g.on || '' : '', r.st === 'gone' ? g.note || '' : '',
       r.notes || '', ph.label ? 'yes' : '', ph.receipt ? 'yes' : '', r.by || '']);
   });
@@ -111,9 +111,23 @@ setTimeout(function wait() {
 }, 5000);
 
 /* ----- Have / add ----- */
+/* what a label photo read for this bottle (batch, bottle number, proof, barrel, store pick, size) goes onto the new record */
+function fromLabel(L) {
+  var o = {}; if (!L) return o;
+  if (L.batch) o.batch = String(L.batch);
+  if (L.bottle_no) o.bno = String(L.bottle_no);
+  if (L.barrel) o.barrel = String(L.barrel);
+  if (L.store_pick) o.pick = String(L.store_pick);
+  if (num(parseFloat(L.proof)) != null) o.proof = parseFloat(L.proof);
+  var sz = /([\d.]+)\s*(ml|l|liter|litre)\b/i.exec(L.size || '');
+  if (sz) o.size = Math.round(parseFloat(sz[1]) * (/^m/i.test(sz[2]) ? 1 : 1000));
+  return o;
+}
 function add(id, extra) {
   A.adopt(id);
-  var r = Object.assign({ id: newId(), e: id, name: nameOf(id), st: 'sealed', acq: A.today(), size: 750, by: myName(), at: A.today() }, extra || {});
+  var sh = window.CollectionShop, lab = fromLabel(sh && sh.labelFor ? sh.labelFor(id) : null);
+  var r = Object.assign({ id: newId(), e: id, name: nameOf(id), st: 'sealed', acq: A.today(), size: 750, by: myName(), at: A.today() }, lab, extra || {});
+  if (Object.keys(lab).length) r.fromLabel = true;
   shelf()[r.id] = r;
   var wanted = A.mine(id) === 'want';
   if (wanted) A.setMine(id, '');
@@ -125,7 +139,7 @@ function have(id) {
   if (A.shelfOf(id).n) { location.hash = '#/shelf/e/' + encodeURIComponent(id); return; }
   var x = add(id);
   A.render();
-  A.toast(x.wanted ? 'On your shelf, and off your wishlist' : 'Added to your shelf');
+  A.toast((x.wanted ? 'On your shelf, and off your wishlist' : 'Added to your shelf') + (x.r.fromLabel ? '. Label details filled in' : ''));
 }
 
 /* ----- the Shelf view ----- */
@@ -135,7 +149,7 @@ function statusLine(r) {
   return '<span class="tag good">Sealed</span>';
 }
 function rowHtml(r) {
-  var bits = [r.loc, r.pick ? 'Pick: ' + r.pick : '', r.barrel ? 'Barrel ' + r.barrel : '', r.batch ? 'Batch ' + r.batch : '', r.proof ? r.proof + ' proof' : ''].filter(Boolean);
+  var bits = [r.loc, r.pick ? 'Pick: ' + r.pick : '', r.barrel ? 'Barrel ' + r.barrel : '', r.batch ? 'Batch ' + r.batch : '', r.bno ? 'Bottle #' + r.bno : '', r.proof ? r.proof + ' proof' : ''].filter(Boolean);
   var buy = [r.acq, r.src, r.cost != null ? 'paid ' + money(r.cost) : '', r.val != null ? 'value ' + money(r.val) : ''].filter(Boolean);
   var ph = r.ph || {}, nph = (ph.label ? 1 : 0) + (ph.receipt ? 1 : 0);
   return '<button type="button" class="shrow" data-act="sh-edit" data-sid="' + esc(r.id) + '"><div class="nm">' + esc(r.name) + ' ' + statusLine(r) + (nph ? '<span class="tag">' + nph + ' photo' + (nph > 1 ? 's' : '') + '</span>' : '') + '</div>' +
@@ -228,7 +242,7 @@ function editDlg(sid) {
     '<div class="shgone"' + (r.st === 'gone' ? '' : ' hidden') + '><div class="f2"><div><label>Why it left</label><select name="why">' + GONE.map(function (x) { return opt(x, g.why || 'Finished'); }).join('') + '</select></div>' + inp('goneon', 'When', g.on || A.today(), ' type="date"') + '</div>' +
     '<label>Note (who it went to, what happened)</label><input name="gonenote" value="' + esc(g.note || '') + '"></div>' +
     '<h3 style="margin-top:1rem">This bottle</h3><div class="f2">' + inp('pick', 'Store pick / private barrel (name or store)', r.pick) + inp('barrel', 'Barrel number', r.barrel) +
-    inp('batch', 'Batch or lot', r.batch) + inp('laser', 'Laser / bottling code', r.laser) + inp('proof', 'Proof (this bottle)', r.proof, ' type="number" step="0.1" min="0"') + inp('size', 'Size (ml)', r.size, ' type="number" min="0" step="5"') + '</div>' +
+    inp('batch', 'Batch or lot', r.batch) + inp('bno', 'Bottle number', r.bno) + inp('laser', 'Laser / bottling code', r.laser) + '<div></div>' + inp('proof', 'Proof (this bottle)', r.proof, ' type="number" step="0.1" min="0"') + inp('size', 'Size (ml)', r.size, ' type="number" min="0" step="5"') + '</div>' +
     '<h3 style="margin-top:1rem">Purchase</h3><div class="f2">' + inp('acq', 'Date acquired', r.acq, ' type="date"') + inp('src', 'Bought from (store, lottery, gift)', r.src) +
     inp('cost', 'Paid, all-in ($)', r.cost, ' type="number" min="0" step="0.01" inputmode="decimal"') + '<div></div>' +
     inp('val', 'Replacement value ($)', r.val, ' type="number" min="0" step="1" inputmode="decimal"') + inp('valOn', 'Value as of', r.valOn, ' type="date"') + '</div>' +
@@ -319,7 +333,7 @@ document.addEventListener('submit', function (ev) {
   function setS(k, val) { if (val === '' || val == null) delete r[k]; else r[k] = val; }
   function setN(k, val) { var n = num(val); if (n == null) delete r[k]; else r[k] = n; }
   r.st = STATES[v('st')] ? v('st') : 'sealed';
-  ['loc', 'pick', 'barrel', 'batch', 'laser', 'acq', 'src', 'valOn', 'notes'].forEach(function (k) { setS(k, v(k)); });
+  ['loc', 'pick', 'barrel', 'batch', 'bno', 'laser', 'acq', 'src', 'valOn', 'notes'].forEach(function (k) { setS(k, v(k)); });
   ['proof', 'size', 'cost', 'val'].forEach(function (k) { setN(k, v(k)); });
   if (r.st === 'open') { setN('fill', v('fill')); if (r.fill != null) r.fill = Math.max(0, Math.min(100, r.fill)); setS('opened', v('opened') || A.today()); }
   else if (r.st === 'sealed') { delete r.fill; delete r.opened; }

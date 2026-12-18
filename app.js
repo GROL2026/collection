@@ -767,6 +767,7 @@ window.CollectionApp = {
   mine: function (id) { return bs(id); },
   ownersOf: function (id) { return ownersOf(id); },
   detail: function (id) { return U.bottles[id] || {}; },
+  addBottle: function (nb) { U.customBottles.push(nb); rebuild(); save(); return nb.id; },
   shelfOn: function () { return shelfOn(); },
   shelfOf: function (id) { return shelfOf(id); },
   setMine: function (id, s) { var o = U.bottles[id] || (U.bottles[id] = {}); o.s = s; },

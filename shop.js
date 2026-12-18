@@ -131,7 +131,7 @@ var SCANMSG = {
 function labelLine(L) {
   if (!L) return '';
   var x = [];
-  if (L.proof) x.push(L.proof + ' proof'); if (L.age) x.push(L.age); if (L.batch) x.push('Batch ' + L.batch); if (L.year) x.push(L.year);
+  if (L.proof) x.push(L.proof + ' proof'); if (L.age) x.push(L.age); if (L.batch) x.push('Batch ' + L.batch); if (L.bottle_no) x.push('Bottle ' + L.bottle_no); if (L.year) x.push(L.year);
   if (L.barrel) x.push('Barrel ' + L.barrel); else if (L.single_barrel) x.push('Single barrel');
   if (L.store_pick) x.push('Store pick: ' + L.store_pick); if (L.other) x.push(L.other);
   return x.join(' \u00b7 ');
@@ -153,19 +153,32 @@ function scanHtml() {
   return h + '</div>';
 }
 function labelHtml(sc) {
-  var h = '<div class="card scanbox"><div class="row" style="flex-wrap:nowrap;align-items:flex-start">' + (sc.thumb ? '<img class="scthumb" alt="" src="' + sc.thumb + '">' : '') +
-    '<div class="grow"><div class="row spread"><b>Label photo</b><button type="button" class="ghost small" data-scancel="1">Cancel</button></div>';
-  if (sc.state === 'looking') h += '<div class="aiload"><span class="dots"><i></i><i></i><i></i></span> Claude is reading the label\u2026</div>';
-  else if (sc.state === 'err') h += '<p class="small">' + esc(SCANMSG[sc.e] || SCANMSG.failed) + (sc.why ? ' ' + esc(sc.why) : '') + '</p>';
+  var th = (sc.thumbs && sc.thumbs.length ? sc.thumbs : sc.thumb ? [sc.thumb] : []);
+  var h = '<div class="card scanbox"><div class="row" style="flex-wrap:nowrap;align-items:flex-start">' + (th.length ? '<div class="scthumbs">' + th.map(function (t) { return '<img class="scthumb" alt="" src="' + t + '">'; }).join('') + '</div>' : '') +
+    '<div class="grow"><div class="row spread"><b>Label photo' + ((sc.photos || []).length > 1 ? 's (' + sc.photos.length + ')' : '') + '</b><button type="button" class="ghost small" data-scancel="1">Cancel</button></div>';
+  var nph = (sc.photos || []).length, canAdd = nph > 0 && nph < 3;
+  if (sc.state === 'looking') h += '<div class="aiload"><span class="dots"><i></i><i></i><i></i></span> Claude is reading the label' + (nph > 1 ? ' from ' + nph + ' photos' : '') + '\u2026</div>';
+  else if (sc.state === 'err') h += '<p class="small">' + esc(SCANMSG[sc.e] || SCANMSG.failed) + (sc.why ? ' ' + esc(sc.why) : '') + '</p>' + (canAdd && sc.e === 'unreadable' ? '<button type="button" data-sadd="1">+ Add another photo</button>' : '');
   else {
-    var L = sc.label, ln = labelLine(L);
+    var L = sc.label, ln = labelLine(L), who = [L.producer, L.place].filter(Boolean).join(', ');
     h += '<p style="margin:.2rem 0">Read: <b>' + esc(sc.title) + '</b>' + (L.confidence && L.confidence !== 'high' ? ' <span class="muted small">(' + esc(L.confidence) + ' confidence)</span>' : '') + '</p>' +
+      (who ? '<div class="meta">' + esc(who) + '</div>' : '') +
       (ln ? '<div class="lchips">' + ln.split(' \u00b7 ').map(function (x) { return '<span class="tag">' + esc(x) + '</span>'; }).join('') + '</div>' : '');
   }
   h += '</div></div>';
   if (sc.state === 'ready') {
-    if (sc.cands && sc.cands.length) h += '<p class="small"><b>Tap the right bottle</b>; what was read from the label goes with it:</p><div class="sugs">' + sc.cands.map(function (id, i) { return sugRow(id, i); }).join('') + '</div><p class="small muted" style="margin-top:.5rem">Not listed? Search below.</p>';
-    else h += '<p class="small muted">No matching bottle yet. Search below, or add it with <b>+ New bottle</b>.</p>';
+    if (canAdd && sc.label.more) h += '<div class="card tip"><b>Part of the label is out of view.</b> Batch and bottle numbers are often on the side. Turn the bottle and add a photo of it.<div class="row" style="margin-top:.5rem"><button type="button" class="primary" data-sadd="1">Add side photo</button></div></div>';
+    if (sc.exact && sc.exact.length === 1) {
+      h += '<p class="small"><b>Found it.</b> Tap to open; what was read goes with it:</p><div class="sugs">' + sugRow(sc.exact[0], 0) + '</div>';
+      var rest = sc.cands.filter(function (id) { return id !== sc.exact[0]; });
+      if (rest.length) h += '<p class="small muted" style="margin-top:.5rem">Other ' + esc(sc.label.brand || 'same-brand') + ' bottles:</p><div class="sugs">' + rest.map(function (id, i) { return sugRow(id, i + 1); }).join('') + '</div>';
+    } else {
+      if (sc.title) h += '<p class="small">' + (sc.cands.length ? '<b>' + esc(sc.title) + '</b> isn\'t in the catalog under that name.' : 'No bottle like this in the catalog yet.') + '</p>' +
+        '<div class="row"><button type="button" class="primary" data-snew="1">Add \u201c' + esc(sc.title) + '\u201d</button></div>';
+      if (sc.cands.length) h += '<p class="small" style="margin-top:.6rem">Or tap the right one' + (sc.label.brand ? ' (same brand)' : '') + ':</p><div class="sugs">' + sc.cands.map(function (id, i) { return sugRow(id, i); }).join('') + '</div>';
+    }
+    if (canAdd && !sc.label.more) h += '<p style="margin-top:.6rem"><button type="button" class="ghost small" data-sadd="1">+ Add another photo (side or back)</button></p>';
+    h += '<p class="small muted" style="margin-top:.5rem">Not right? Search below.</p>';
   }
   return h + '</div>';
 }
@@ -176,22 +189,73 @@ function thumbOf(data, cb) {
   img.onerror = function () { cb(''); };
   img.src = data;
 }
-async function label(data) {
-  var sc = ST.scan = { kind: 'label', state: 'looking', t: Date.now(), thumb: '' }; ST.q = ''; repaint();
-  thumbOf(data, function (t) { sc.thumb = t; if (ST.scan === sc) repaint(); });
+async function label(data, opts) {
+  var prev = opts && opts.add && ST.scan && ST.scan.kind === 'label' ? ST.scan : null;
+  var photos = (prev ? (prev.photos || []).concat([data]) : [data]).slice(0, 3);
+  var sc = ST.scan = { kind: 'label', state: 'looking', t: Date.now(), thumbs: prev ? (prev.thumbs || []).slice() : [], photos: photos }; ST.q = ''; repaint();
+  thumbOf(data, function (t) { if (t) sc.thumbs.push(t); if (ST.scan === sc) repaint(); });
   var sync = window.CollectionSync;
   if (!sync || !sync.signedIn()) { sc.state = 'err'; sc.e = 'signin'; return repaint(); }
-  var r = await sync.identify({ action: 'label', image: data });
+  var r = await sync.identify({ action: 'label', images: photos });
   if (ST.scan !== sc) return;
   if (r.status !== 200 || !r.data || !r.data.label) { sc.state = 'err'; sc.e = (r.data && r.data.error) || 'failed'; return repaint(); }
   var L = r.data.label;
   if (!L.found) { sc.state = 'err'; sc.e = 'unreadable'; sc.why = L.other || 'Try again closer, straight on, without glare.'; return repaint(); }
   sc.label = L; sc.state = 'ready';
   sc.title = L.full_name || ((L.brand ? L.brand + ' ' : '') + L.name);
-  var q = sc.title + (L.age && sc.title.indexOf(L.age) < 0 ? ' ' + L.age : '');
-  sc.cands = scanCands(q);
-  repaint();
-  if (!A.colaReady()) A.loadCola(function () { if (ST.scan === sc) { sc.cands = scanCands(q); repaint(); } });
+  var q = sc.title + (L.age && sc.title.indexOf(L.age) < 0 ? ' ' + L.age : '') + (L.producer ? ' ' + L.producer : '');
+  function settle() {
+    var m = labelCands(q, L); sc.cands = m.ids; sc.exact = m.exact;
+    /* one exact match and nothing more to read: go straight to the bottle */
+    if (m.exact.length === 1 && !L.more && L.confidence !== 'low' && A.colaReady()) { open(m.exact[0]); return true; }
+    return false;
+  }
+  if (A.colaReady()) { if (!settle()) repaint(); }
+  else { var m0 = labelCands(q, L); sc.cands = m0.ids; sc.exact = m0.exact; repaint(); A.loadCola(function () { if (ST.scan === sc && !settle()) repaint(); }); }
+}
+/* ---- matching a label read to the catalog: only bottles from the brand or producer on the label; "exact" = also the expression ---- */
+var LGEN = { whiskey: 1, whisky: 1, bourbon: 1, rye: 1, straight: 1, kentucky: 1, tennessee: 1, american: 1, distillery: 1, distilling: 1, distillers: 1, distilled: 1, company: 1,
+  the: 1, and: 1, of: 1, inc: 1, llc: 1, spirits: 1, brands: 1, brand: 1, blended: 1, finished: 1, cask: 1, casks: 1, edition: 1 };
+function sigw(s, min) { return S.words(s || '').filter(function (w) { return w.length >= (min || 3) && !LGEN[w]; }); }
+function brandOk(b, L) {
+  var bw = sigw(L.brand), pw = sigw(L.producer, 4);
+  if (!bw.length && !pw.length) return true;
+  var hay = S.words([b.name, b.brand, b.producer].join(' '));
+  if (bw.length && bw.every(function (w) { return hay.indexOf(w) >= 0; })) return true;
+  return pw.length > 0 && pw.some(function (w) { return hay.indexOf(w) >= 0; });
+}
+function exactOk(b, L) {
+  var nw = sigw(L.name), hay = S.words(b.name);
+  if (L.age) nw = nw.concat(S.words(L.age).filter(function (w) { return /^\d+$/.test(w); }));
+  return nw.length > 0 && nw.every(function (w) { return hay.indexOf(w) >= 0; });
+}
+var STATES2 = { AL: 'alabama', AZ: 'arizona', CA: 'california', CO: 'colorado', DC: 'district of columbia', FL: 'florida', GA: 'georgia', IL: 'illinois', IN: 'indiana', KY: 'kentucky', MD: 'maryland', MI: 'michigan', MN: 'minnesota', MO: 'missouri', NC: 'north carolina', NY: 'new york', OH: 'ohio', OR: 'oregon', PA: 'pennsylvania', SC: 'south carolina', TN: 'tennessee', TX: 'texas', UT: 'utah', VA: 'virginia', WA: 'washington', WI: 'wisconsin', WV: 'west virginia', WY: 'wyoming' };
+function placeOk(b, L) {
+  if (!L.place || !b.place) return false;
+  var m = /\b([A-Z]{2})\b\s*$/.exec(L.place.trim()), st = m ? STATES2[m[1]] : '', p = String(b.place).toLowerCase();
+  return (st && p.indexOf(st) >= 0) || L.place.toLowerCase().indexOf(p) >= 0;
+}
+function labelCands(q, L) {
+  var kn = S.matchTitle(known(), q, { limit: 8 }).map(function (r) { return r.ref; });
+  var rl = registry(), reg = rl ? S.matchTitle(rl, q, { limit: 8, fuzzy: false, strict: true }).map(function (r) { return r.ref; }) : [];
+  reg = reg.filter(function (id) { var b = A.bottle(id), gg = b && guideOf(b); return b && !(gg && kn.indexOf(gg.id) >= 0); });
+  var ids = kn.concat(reg).filter(function (id, i, a) { var b = A.bottle(id); return b && a.indexOf(id) === i && brandOk(b, L); });
+  var ex = ids.filter(function (id) { return exactOk(A.bottle(id), L); });
+  /* the label's town/state picks between same-name registry entries */
+  ids.sort(function (x, y) { var bx = A.bottle(x), by = A.bottle(y); return (ex.indexOf(y) >= 0) - (ex.indexOf(x) >= 0) || placeOk(by, L) - placeOk(bx, L); });
+  if (ex.length > 1) { var px = ex.filter(function (id) { return placeOk(A.bottle(id), L); }); if (px.length === 1) ex = px; }
+  return { ids: ids.slice(0, 6), exact: ex };
+}
+/* a bottle the catalog doesn't have yet, made from what was read */
+function newFromLabel(sc) {
+  var L = sc.label, txt = [L.full_name, L.name, L.other].join(' ').toLowerCase();
+  var cat = /\bbourbon\b/.test(txt) ? 'bourbon' : /\brye\b/.test(txt) ? 'rye' : /\bwheat\b/.test(txt) ? 'wheat-whiskey' : /\bcorn whiske?y\b/.test(txt) ? 'corn-whiskey' : /\bmalt\b/.test(txt) ? 'malt' : 'american-whiskey';
+  var nb = { id: 'u-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), brand: L.brand || sc.title, name: sc.title, producer: L.producer || L.brand || '', cat: cat, custom: true, fromLabel: true };
+  if (parseFloat(L.proof)) nb.proof = parseFloat(L.proof);
+  if (L.age) nb.age = L.age;
+  if (L.place) nb.place = L.place;
+  if (L.other) nb.note = L.other;
+  return A.addBottle(nb);
 }
 function scanCands(title) {
   var kn = S.matchTitle(known(), title, { limit: 5 }).map(function (r) { return r.ref; });
@@ -234,7 +298,7 @@ function linkScan(id) {
     A.toast(r.status === 200 ? 'Barcode saved: next scan opens ' + b.name : r.data && r.data.error === 'friend' ? 'Only household members can save barcodes.' : 'Couldn\'t save the barcode.');
   });
 }
-window.CollectionShop = { lookup: lookup, label: label };
+window.CollectionShop = { lookup: lookup, label: label, labelFor: function (id) { return ST.labelFor[id] || null; } };
 
 function viewSearch() {
   var cam = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
@@ -269,7 +333,7 @@ function collFit(id) {
 /* ---------- instant bottom line ---------- */
 function quick(b, g, cf, fy, price) {
   var call, head, why;
-  if (cf.st === 'own') { call = 'pass'; head = 'Already in your collection'; why = cf.why; }
+  if (cf.st === 'own') { var shn = A.shelfOn() ? A.shelfOf(b.id).n : 0; call = 'pass'; head = 'Already in your collection'; why = shn ? 'You have ' + shn + ' on the shelf.' : cf.why; }
   else if (cf.v === 'buy') { call = 'grab'; head = 'Fills a gap in your collection'; why = cf.why; }
   else if (fy && (fy.pros.length || fy.cons.length)) {
     /* the call follows the same bands as the "For you" label, so the two can't disagree */
@@ -498,7 +562,9 @@ document.addEventListener('change', function (e) {
   var y = window.scrollY; $('#app').innerHTML = viewBottle(id); window.scrollTo(0, y);
 });
 document.addEventListener('click', function (e) {
-  var t = e.target.closest('[data-sopen],[data-sclear],[data-smore],[data-sask],[data-sprof],[data-scancel],[data-srescan]'); if (!t) return;
+  var t = e.target.closest('[data-sopen],[data-sclear],[data-smore],[data-sask],[data-sprof],[data-scancel],[data-srescan],[data-sadd],[data-snew]'); if (!t) return;
+  if (t.dataset.sadd) { if (ST.scan && ST.scan.kind === 'label' && window.CollectionScan) window.CollectionScan.open({ side: true }); return; }
+  if (t.dataset.snew) { var sc0 = ST.scan; if (sc0 && sc0.kind === 'label' && sc0.label) { var nid = newFromLabel(sc0); A.toast('Added to the catalog: ' + sc0.title); open(nid); } return; }
   if (t.dataset.scancel) { ST.scan = null; paintResults(); return; }
   if (t.dataset.srescan) { var ls = ST.lastScan; if (ls) { ST.scan = { upc: ls.upc, state: 'ready', title: '', cands: [], t: Date.now() }; ST.q = ''; location.hash = '#/bottles'; } return; }
   if (t.dataset.sopen) { e.preventDefault(); open(t.dataset.sopen); }

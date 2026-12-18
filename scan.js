@@ -7,7 +7,7 @@
 'use strict';
 if (typeof document === 'undefined') return;
 var ZX_SRC = 'vendor/zxing-browser-0.2.1.min.js', FORMATS = ['upc_a', 'ean_13', 'upc_e', 'ean_8'];
-var dlg, video, stream, track, caps = {}, torchOn = false, timer, zxControls, zxReader, done = false;
+var dlg, video, stream, track, caps = {}, torchOn = false, timer, zxControls, zxReader, done = false, SIDE = false;   /* SIDE: adding a side/back photo to the label just read */
 var MKEY = 'collection.scan.mode', MODE = 'barcode';   /* 'barcode' (wide guide, reads by itself) or 'label' (tall guide, take a photo) */
 try { if (localStorage.getItem(MKEY) === 'label') MODE = 'label'; } catch (e) {}
 function $(s, e) { return (e || document).querySelector(s); }
@@ -80,7 +80,7 @@ function setMode(m) {
   zoom();
   dlg.classList.toggle('lab', MODE === 'label');
   Array.prototype.forEach.call(dlg.querySelectorAll('[data-scmode]'), function (b) { b.setAttribute('aria-selected', String(b.dataset.scmode === MODE)); });
-  msg(MODE === 'label' ? (stream ? 'Fill the tall box with the front label, then tap Take photo' : 'Tap Take photo to photograph the front label') : 'Fill the box with the barcode (sideways is fine); it reads by itself');
+  msg(MODE === 'label' ? (SIDE ? (stream ? 'Turn the bottle: fill the box with the side or back of the label, then tap Take photo' : 'Tap Take photo to photograph the side or back of the label') : stream ? 'Fill the tall box with the front label, then tap Take photo' : 'Tap Take photo to photograph the front label') : 'Fill the box with the barcode (sideways is fine); it reads by itself');
 }
 /* camera tuning where the browser allows it (mostly Android Chrome): continuous focus, a little zoom for barcodes so the
    phone can stay far enough back to focus, and a torch button for dim stores */
@@ -146,7 +146,7 @@ function shoot(src, w, h, sx, sy) {
   done = true;
   try { if (navigator.vibrate) navigator.vibrate(40); } catch (e) {}
   close();
-  if (window.CollectionShop) window.CollectionShop.label(data);
+  if (window.CollectionShop) window.CollectionShop.label(data, { add: SIDE });
 }
 function msg(t) { var m = $('#scmsg', dlg); if (m) m.textContent = t; }
 function stop() {
@@ -214,8 +214,10 @@ async function zxing() {
     } finally { busy = false; }
   }, 120);
 }
-async function open() {
+async function open(opts) {
+  SIDE = !!(opts && opts.side);
   ui(); done = false;
+  if (SIDE) MODE = 'label';
   $('#sccode', dlg).value = '';
   setMode(MODE);
   if (!dlg.open) dlg.showModal();

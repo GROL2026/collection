@@ -5,8 +5,9 @@
 //                        3) only if those know nothing: Claude with web search -> {titles, ai:true}
 //                           (logged in public.ai_analyses as "upc:<code>", reused for 30 days, counts toward the daily limit)
 // action "save"   {upc, bottle_id, name, brand, title}: remembers which bottle a barcode is, for every user of the site.
-// action "label"  {image: data:image/jpeg;base64,...}: Claude reads a photo of the front label (brand, expression, proof, age,
-//                 batch, year, store pick). Logged in public.ai_analyses, counts toward the daily limit.
+// action "label"  {images: [data:image/jpeg;base64,...] (1-3 photos of one bottle: front, side, back), or the older {image}}:
+//                 Claude reads them together (brand, producer, expression, proof, age, batch, bottle number, year, store pick) and says
+//                 whether part of the label is out of view ("more"). Logged in public.ai_analyses, counts toward the daily limit once.
 // Signed-in household members only; "friend" members can look up but not save.
 // Secrets: ANTHROPIC_API_KEY (optional here: without it step 3 is skipped), AI_MODEL, AI_DAILY_LIMIT, as for "analyze".
 
@@ -86,17 +87,23 @@ async function askClaude(key: string, upc: string) {
   };
 }
 
-const LABEL_PROMPT = `This is a phone photo of a whiskey bottle, usually taken in a store. Read the front label carefully and identify the product.
+const LABEL_PROMPT = `These are phone photos of ONE whiskey bottle, usually taken in a store or at home: the front label first, then possibly a side or the back. Labels often wrap around the bottle, so read every photo together and combine what they show.
 Answer with ONLY one JSON object:
-{"found": true|false, "brand": "", "name": "expression name without the brand", "full_name": "brand + expression as a shopper would say it",
- "proof": "number as printed, or '' (convert ABV x2 if only ABV is shown)", "age": "e.g. '12 Year' or ''", "batch": "batch code or number as printed, or ''",
+{"found": true|false, "brand": "brand as printed, e.g. 'Murray Hill Club'", "producer": "company or distillery as printed, e.g. 'Jos. A. Magnus & Co.', or ''",
+ "place": "city and state of the producer if printed, e.g. 'Holland, MI', or ''", "name": "expression name without the brand, e.g. 'Special Release', or ''",
+ "full_name": "brand + expression as a shopper would say it",
+ "proof": "number as printed, or '' (convert ABV x2 if only ABV is shown; proof is often printed sideways along the label edge)", "age": "e.g. '12 Year' or ''",
+ "batch": "batch code or number as printed (handwritten counts), or ''", "bottle_no": "individual bottle number as printed (e.g. 'Bottle No 4171'), or ''",
  "year": "release or vintage year if printed, or ''", "single_barrel": true|false, "barrel": "barrel number if printed, or ''",
- "store_pick": "store, club or private selection name if the label or a sticker shows one, or ''", "size": "", "other": "other notable label text (bottled-in-bond, warehouse, finish), or ''",
- "confidence": "high"|"medium"|"low"}
+ "store_pick": "store, club or private selection name if the label or a sticker shows one, or ''", "size": "", "other": "other notable label text (bottled-in-bond, finish, warehouse), or ''",
+ "more": true|false, "confidence": "high"|"medium"|"low"}
+"more" is true when the label clearly continues out of view in every photo (text or a field such as 'Batch No.' or 'Bottle No.' is cut off at an edge, or the label wraps around the bottle and the hidden part likely holds batch, bottle number, proof or age). It is false when the photos cover the label well enough.
 If it is not a whiskey label, or the text can't be read, set found false and say why in "other". Never guess text you can't see.`;
 
-async function readLabel(key: string, media: string, data: string) {
-  const body = { model: MODEL, max_tokens: 700, messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: media, data } }, { type: "text", text: LABEL_PROMPT }] }] };
+async function readLabel(key: string, imgs: { media: string; data: string }[]) {
+  const content: any[] = imgs.map((im) => ({ type: "image", source: { type: "base64", media_type: im.media, data: im.data } }));
+  content.push({ type: "text", text: LABEL_PROMPT + (imgs.length > 1 ? `\n(${imgs.length} photos of the same bottle.)` : "") });
+  const body = { model: MODEL, max_tokens: 800, messages: [{ role: "user", content }] };
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 60_000);
   let res: Response;
   try {
@@ -110,7 +117,8 @@ async function readLabel(key: string, media: string, data: string) {
   const r = a >= 0 && z > a ? JSON.parse(text.slice(a, z + 1)) : { found: false };
   const f = (k: string, m = 120) => str(r[k] == null ? "" : String(r[k]), m);
   return {
-    r: { found: !!r.found, brand: f("brand"), name: f("name", 200), full_name: f("full_name", 200), proof: f("proof", 20), age: f("age", 40), batch: f("batch", 60), year: f("year", 20),
+    r: { found: !!r.found, brand: f("brand"), producer: f("producer"), place: f("place", 80), name: f("name", 200), full_name: f("full_name", 200), proof: f("proof", 20), age: f("age", 40),
+      batch: f("batch", 60), bottle_no: f("bottle_no", 40), year: f("year", 20), more: !!r.more, photos: imgs.length,
       single_barrel: !!r.single_barrel, barrel: f("barrel", 40), store_pick: f("store_pick"), size: f("size", 30), other: f("other", 300),
       confidence: ["high", "medium", "low"].includes(r.confidence) ? r.confidence : "low" },
     inTok: j.usage?.input_tokens || 0, outTok: j.usage?.output_tokens || 0,
@@ -134,14 +142,22 @@ Deno.serve(async (req) => {
   let body: any;
   try { body = await req.json(); } catch { return reply(req, 400, { error: "json" }); }
   if (body?.action === "label") {
-    const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(typeof body.image === "string" ? body.image : "");
-    if (!m || m[2].length > 3_000_000) return reply(req, 400, { error: "bad_image" });
+    const raw: unknown[] = Array.isArray(body.images) ? body.images : [body.image];
+    if (!raw.length || raw.length > 3) return reply(req, 400, { error: "bad_image" });
+    const imgs: { media: string; data: string }[] = [];
+    let total = 0;
+    for (const x of raw) {
+      const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(typeof x === "string" ? x : "");
+      if (!m || m[2].length > 3_000_000) return reply(req, 400, { error: "bad_image" });
+      total += m[2].length; imgs.push({ media: m[1], data: m[2] });
+    }
+    if (total > 7_000_000) return reply(req, 400, { error: "bad_image" });
     const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
     if (!apiKey) return reply(req, 503, { error: "not_configured" });
     const { count } = await admin.from("ai_analyses").select("id", { count: "exact", head: true }).eq("user_id", uid).eq("cached", false).gte("created_at", new Date(Date.now() - 864e5).toISOString());
     if ((count || 0) >= DAILY) return reply(req, 429, { error: "limit", limit: DAILY });
     try {
-      const a = await readLabel(apiKey, m[1], m[2]);
+      const a = await readLabel(apiKey, imgs);
       const { error: ie } = await admin.from("ai_analyses").insert({ user_id: uid, household_id: hid, cache_key: "label:" + crypto.randomUUID(), bottle_name: "Label photo: " + (a.r.full_name || a.r.name || "unreadable").slice(0, 250), model: MODEL, result: a.r, input_tokens: a.inTok, output_tokens: a.outTok, searches: 0 });
       if (ie) console.error("log insert failed", ie.message);
       return reply(req, 200, { label: a.r });

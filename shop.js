@@ -1,4 +1,5 @@
-/* Shop tab (#/shop): built for standing in a store. One search box with suggestions as you type, then one card per bottle:
+/* Bottles tab (#/bottles; old #/shop, #/buy and #/catalog links redirect here): search and browse in one place, built for
+   standing in a store. One search box with suggestions as you type, then one card per bottle:
    the bottom line, collectability, "For you" (collector profile), price check and how it fits your collections.
    Claude's live analysis is fetched only for the bottle you open (never for search results or the registry as a whole),
    through the "analyze" Edge Function; answers are remembered on this device for 7 days, and the server keeps its own cache. */
@@ -53,7 +54,7 @@ function known() {
 }
 function registry() {
   if (REG.list) return REG.list;
-  if (!A.colaReady()) { A.loadCola(function () { if (location.hash === '#/shop' && ST.q) paintResults(); }); return null; }
+  if (!A.colaReady()) { A.loadCola(function () { if (location.hash === '#/bottles' && ST.q) paintResults(); }); return null; }
   if (REG.building) return null;
   REG.building = true;
   REG.list = A.cola().map(function (c) { return S.entry(c.id, [c.name, c.brand, c.place], null, 0); });
@@ -86,7 +87,7 @@ var LAST = [];
 function results() {
   var q = ST.q.trim();
   if (!q) return emptyState();
-  var kn = S.rank(known(), q, { limit: 8 }), ids = kn.map(function (r) { return r.ref; }), names = {};
+  var kn = S.rank(known(), q, { limit: 12 }), ids = kn.map(function (r) { return r.ref; }), names = {};
   ids.forEach(function (id) { var b = A.bottle(id); if (b) names[S.norm(b.name)] = 1; });
   var reg = [], rl = q.length >= 3 ? registry() : null;
   if (rl) reg = S.rank(rl, q, { limit: ST.regOpen ? 25 : 4, fuzzy: false }).map(function (r) { return r.ref; })
@@ -107,18 +108,20 @@ function emptyState() {
   var h = '', p = P.get();
   LAST = [];
   if (!P.isSet(p)) h += '<a class="card nudge" href="#/settings" data-sprof="1"><b>Tell us what you collect</b><span>30 seconds in Settings. "For you" scores and Claude\'s advice get personal.</span></a>';
-  var rec = lsGet(RKEY, []).filter(function (id) { return A.bottle(id); }).slice(0, 6);
+  var rec = lsGet(RKEY, []).filter(function (id) { return A.bottle(id); }).slice(0, 4);
   if (rec.length) { h += '<h2>Recently checked</h2><div class="sugs">' + rec.map(function (id, i) { LAST.push(id); return sugRow(id, i); }).join('') + '</div>'; }
-  var U = A.getU(), wl = Object.keys(U.bottles).filter(function (id) { return U.bottles[id].s === 'want' && A.bottle(id) && rec.indexOf(id) < 0; }).slice(0, 8);
-  if (wl.length) { h += '<h2>On your wishlist</h2><div class="sugs">' + wl.map(function (id, i) { LAST.push(id); return sugRow(id, rec.length + i); }).join('') + '</div>'; }
-  if (!rec.length && !wl.length) h += '<p class="muted">Type a few letters of what\'s on the shelf. Nicknames work too: <i>owa</i>, <i>ecbp</i>, <i>pappy 15</i>, <i>btac</i>, <i>4r obsv</i>.</p>';
+  var U = A.getU(), wl = Object.keys(U.bottles).filter(function (id) { return U.bottles[id].s === 'want' && A.bottle(id) && rec.indexOf(id) < 0; }), wn = wl.length;
+  wl = wl.slice(0, 4);
+  if (wl.length) { h += '<h2>On your wishlist</h2><div class="sugs">' + wl.map(function (id, i) { LAST.push(id); return sugRow(id, rec.length + i); }).join('') + '</div>' + (wn > 4 ? '<p class="small"><a href="#/wishlist">All ' + wn + ' on your wishlist</a></p>' : ''); }
+  if (!rec.length && !wl.length) h += '<p class="muted">Type a few letters, or browse below. Nicknames work: <i>owa</i>, <i>ecbp</i>, <i>pappy 15</i>, <i>btac</i>, <i>4r obsv</i>.</p>';
+  h += '<h2>Browse all bottles</h2>' + A.browse();
   return h;
 }
 function viewSearch() {
-  return '<div data-shop class="shop"><h1>Shop</h1><div class="sbox"><input id="sq" type="search" value="' + esc(ST.q) + '" placeholder="What\'s on the shelf?" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="Search bottles">' +
+  return '<div data-shop class="shop"><h1>Bottles</h1><div class="sbox"><input id="sq" type="search" value="' + esc(ST.q) + '" placeholder="Find a bottle" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="Search bottles">' +
     (ST.q ? '<button type="button" class="sclear" data-sclear="1" aria-label="Clear">\u00d7</button>' : '') + '</div><div id="sres" aria-live="polite">' + results() + '</div></div>';
 }
-function paintResults() { var r = $('#sres'); if (r) r.innerHTML = results(); var c = $('.sclear'); if (!!c !== !!ST.q) { var bx = $('.sbox'); if (bx) { if (ST.q && !c) bx.insertAdjacentHTML('beforeend', '<button type="button" class="sclear" data-sclear="1" aria-label="Clear">\u00d7</button>'); else if (!ST.q && c) c.remove(); } } }
+function paintResults() { var r = $('#sres'); if (r) { r.innerHTML = results(); A.catPaint(); } var c = $('.sclear'); if (!!c !== !!ST.q) { var bx = $('.sbox'); if (bx) { if (ST.q && !c) bx.insertAdjacentHTML('beforeend', '<button type="button" class="sclear" data-sclear="1" aria-label="Clear">\u00d7</button>'); else if (!ST.q && c) c.remove(); } } }
 
 /* ---------- collections fit (same rules as before: Active collection + primary goal = BUY) ---------- */
 function collFit(id) {
@@ -228,14 +231,14 @@ function bar(sc, cls) { return '<div class="gauge ' + cls + '"><i style="width:'
 function viewBottle(id) {
   var b = A.bottle(id);
   if (!b && !A.colaReady()) {   /* a label-registry bottle opened directly (reload, link): wait for the registry */
-    A.loadCola(function () { if (location.hash === '#/shop/' + encodeURIComponent(id)) A.render(); });
-    return '<div data-shop class="shop"><p><a href="#/shop">\u2190 Search</a></p><p class="muted">Loading\u2026</p></div>';
+    A.loadCola(function () { if (location.hash === '#/bottles/' + encodeURIComponent(id)) A.render(); });
+    return '<div data-shop class="shop"><p><a href="#/bottles">\u2190 Search</a></p><p class="muted">Loading\u2026</p></div>';
   }
-  if (!b) return '<div data-shop class="shop"><p><a href="#/shop">\u2190 Search</a></p><div class="empty">That bottle isn\'t in the catalog.</div></div>';
+  if (!b) return '<div data-shop class="shop"><p><a href="#/bottles">\u2190 Search</a></p><div class="empty">That bottle isn\'t in the catalog.</div></div>';
   var g = guideOf(b), RL = A.guideInfo(), price = ST.price[id] || '', p = P.get(), cf = collFit(g && g.via ? g.id : id), d = A.detail(id);
   var fy = P.fit(p, b, g, price), a = ST.ai[id], ai = a && a.s === 'done' ? a.d.result : null, q = quick(b, g, cf, fy, price);
   var call = ai ? ai.call : q.call, head = ai ? ai.headline : q.head, why = ai ? ai.why : q.why, s = A.mine(id), hs = A.state(id);
-  var h = '<div data-shop class="shop sb"><div class="crumb"><a href="#/shop">\u2190 Search</a></div><h1 class="bname">' + esc(b.name) + '</h1><div class="meta">' + esc(meta(b, g)) + '</div>';
+  var h = '<div data-shop class="shop sb"><div class="crumb"><a href="#/bottles">\u2190 Search</a></div><h1 class="bname">' + esc(b.name) + '</h1><div class="meta">' + esc(meta(b, g)) + '</div>';
   /* actions */
   h += '<div class="sact"><button class="tg own big' + (hs === 'own' ? ' on' : '') + '" data-act="own" data-b="' + esc(id) + '">' + (hs === 'own' ? '\u2713 Have it' : 'Have it') + '</button>' +
     '<button class="tg want big' + (s === 'want' ? ' on' : '') + '" data-act="want" data-b="' + esc(id) + '">' + (s === 'want' ? '\u2605 Wanted' : 'Want it') + '</button>' +
@@ -257,7 +260,7 @@ function viewBottle(id) {
   var ac = ai && ai.collectability, csc = ac ? ac.score : g ? g.sc : null;
   h += '<div class="card coll"><div class="row spread"><h3>Collectability</h3>' + (csc != null ? '<span class="spill big ' + band(csc)[2] + '">' + csc + '</span>' : '<span class="muted small">Not rated</span>') + '</div>';
   if (csc != null) h += bar(csc, band(csc)[2]) + '<div class="blabel">' + esc(ac ? (ac.label || band(csc)[1]) : band(csc)[1]) + ' <span class="muted small">for a typical collector, whatever your verdict above</span></div>';
-  if (g && g.via) h += '<p class="small muted">Rated as <a href="#/shop/' + esc(encodeURIComponent(g.id)) + '">' + esc(g.n) + '</a>, the same expression in the built-in guide.</p>';
+  if (g && g.via) h += '<p class="small muted">Rated as <a href="#/bottles/' + esc(encodeURIComponent(g.id)) + '">' + esc(g.n) + '</a>, the same expression in the built-in guide.</p>';
   if (ac) {
     if (ac.summary) h += '<p>' + esc(ac.summary) + '</p>';
     var BD = [['scarcity', 'Scarcity'], ['demand', 'Collector demand'], ['value', 'Holds value'], ['series', 'Series / completion'], ['prestige', 'Prestige']];
@@ -317,21 +320,23 @@ function viewBottle(id) {
   return h;
 }
 function paintAI(id) {
-  if (location.hash !== '#/shop/' + encodeURIComponent(id)) return;
+  if (location.hash !== '#/bottles/' + encodeURIComponent(id)) return;
   var y = window.scrollY, app = $('#app'), ae = document.activeElement, keep = ae && ae.id === 'sp' ? { v: ae.value, s: ae.selectionStart } : null;
   if (keep) ST.price[id] = keep.v;
   app.innerHTML = viewBottle(id); window.scrollTo(0, y);
   if (keep) { var i = $('#sp'); if (i) { i.focus(); try { i.setSelectionRange(keep.s, keep.s); } catch (e) {} } }
 }
 
+A.rowBadge(function (b) { var g = guideOf(b); return g ? scorePill(g) : ''; });
+
 /* ---------- routing ---------- */
-A.view('shop', function (p) {
-  var nav = document.querySelectorAll('#nav a'); Array.prototype.forEach.call(nav, function (a) { a.classList.toggle('on', a.dataset.nav === 'shop'); });
+A.view('bottles', function (p) {
+  var nav = document.querySelectorAll('#nav a'); Array.prototype.forEach.call(nav, function (a) { a.classList.toggle('on', a.dataset.nav === 'bottles'); });
   if (p[2]) return viewBottle(decodeURIComponent(p[2]));
   return viewSearch();
 });
 A.after(function (p) {
-  if (p[1] !== 'shop') return;
+  if (p[1] !== 'bottles') return;
   if (p[2]) {
     var id = decodeURIComponent(p[2]);
     if (!A.bottle(id)) return;
@@ -346,7 +351,7 @@ A.after(function (p) {
     if (i && !window.__shopNoFocus) { i.focus(); try { i.setSelectionRange(i.value.length, i.value.length); } catch (e) {} }
   }
 });
-function open(id) { ST.hi = 0; location.hash = '#/shop/' + encodeURIComponent(id); }
+function open(id) { ST.hi = 0; location.hash = '#/bottles/' + encodeURIComponent(id); }
 
 /* ---------- events ---------- */
 document.addEventListener('input', function (e) {
@@ -376,12 +381,12 @@ document.addEventListener('click', function (e) {
 });
 /* sign-in is restored a moment after the page loads: a bottle opened before that gets its analysis once sync is ready */
 window.addEventListener('collection:synced', function () {
-  var m = /^#\/shop\/(.+)$/.exec(location.hash); if (!m) return;
+  var m = /^#\/bottles\/(.+)$/.exec(location.hash); if (!m) return;
   var id = decodeURIComponent(m[1]), a = ST.ai[id];
   if (a && a.s === 'err' && (a.e === 'signin' || a.e === 'offline')) { delete ST.ai[id]; if (P.get().auto) ask(id); else paintAI(id); }
 });
 window.addEventListener('collection:peers', function () {
-  if (!/^#\/shop/.test(location.hash)) return;
+  if (!/^#\/bottles/.test(location.hash)) return;
   var ae = document.activeElement; if (ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName)) return;
   window.__shopNoFocus = true; A.render(); window.__shopNoFocus = false;
 });

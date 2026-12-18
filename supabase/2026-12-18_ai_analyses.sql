@@ -27,3 +27,9 @@ alter table public.ai_analyses enable row level security;
 
 create policy ai_select_own on public.ai_analyses for select to authenticated using (user_id = (select auth.uid()));
 -- no insert/update/delete policies: only the Edge Function (service role) writes.
+
+-- This project grants no table privileges by default, so the Edge Function's server role needs explicit grants
+-- (applied 2026-12-18 as migration ai_analyses_grants).
+grant select on public.members to service_role;
+grant select, insert on public.ai_analyses to service_role;
+grant select on public.ai_analyses to authenticated;   -- row-level security still limits people to their own rows

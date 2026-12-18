@@ -172,6 +172,12 @@ table.t td,table.t th{padding:.35rem .4rem;border-bottom:1px solid var(--line);t
 #sp{max-width:200px;font-size:1.1rem}
 .facts{display:grid;grid-template-columns:auto 1fr;gap:.2rem .8rem;margin:.4rem 0}.facts dt{color:var(--muted)}.facts dd{margin:0}
 .srcs a{word-break:break-all}
+.bdown{display:grid;gap:.55rem;margin:.6rem 0}
+.bdh{display:flex;justify-content:space-between;align-items:center;gap:.6rem;font-weight:600}
+.pips{display:inline-flex;gap:3px}.pips i{width:16px;height:8px;border-radius:3px;background:var(--card2);border:1px solid var(--line)}
+.pips i.on{background:var(--amber);border-color:var(--amber)}
+.trend{font-weight:700}.t-rising{color:var(--green)}.t-falling{color:var(--red)}.t-steady{color:var(--blue)}
+.coll details{margin-top:.6rem}.coll summary{cursor:pointer;color:var(--muted)}
 /* collector profile (profile.js) */
 .profile label{margin-top:.9rem}
 .ptypes{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:.45rem}

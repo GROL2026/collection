@@ -87,7 +87,7 @@ async function sha(s: string) {
 const SYSTEM = `You are the in-store advisor inside a bourbon and American whiskey collection app. The person is standing in a store, looking at a bottle on the shelf, and reading your answer on a phone. Be quick, concrete and honest.
 
 Judge two things:
-1. COLLECTABILITY for a typical American whiskey collector: scarcity/allocation, release type (core, annual limited, one-off, single barrel, store pick), age statement, producer prestige, secondary-market demand and value retention, whether it belongs to a series people try to complete, and whether it is discontinued.
+1. COLLECTABILITY for a typical American whiskey collector: scarcity/allocation, release type (core, annual limited, one-off, single barrel, store pick), age statement, producer prestige, secondary-market demand and value retention, whether it belongs to a series people try to complete, and whether it is discontinued. This rating describes the expression for any collector: never lower it because this person owns it or it does not suit their taste.
 2. FIT FOR THIS PERSON: their collector type, proof range, flavours they like and avoid, preferred styles and producers, what they like collecting, their per-bottle spending ceiling, and how the bottle sits in their own collections (the app's verdict and goals are given; a bottle that fills a missing slot in an Active collection matters a lot; a bottle they or their household already own is normally a pass unless they collect duplicates).
 
 Use web search when it would change the answer: recent or 2025-2026 releases you may not know, current availability, typical current retail and secondary prices, a discontinuation or re-release, or which state the person shops in (control states such as Ohio set fixed retail prices). Do at most a few searches. If the bottle is obscure or ambiguous (for example a federal label-registry name), say what it probably is and lower your confidence rather than inventing details. Never invent batch numbers, proofs or prices; give ranges and say "about" when unsure.
@@ -97,7 +97,23 @@ Answer with ONLY one JSON object, no markdown, no text before or after it:
  "call": "grab" | "consider" | "pass",
  "headline": "max 8 words, plain",
  "why": "1-2 short sentences that decide it for this person",
- "collectability": {"score": 0-100, "label": "Everyday pour" | "Worth a look" | "Collectible" | "Highly collectible" | "Trophy", "summary": "1-2 sentences", "factors": ["2-5 short chips like 'Annual release', 'Allocated', '15 year age statement'"]},
+ "collectability": {
+   "score": 0-100, "label": "Everyday pour" | "Worth a look" | "Collectible" | "Highly collectible" | "Trophy",
+   "summary": "2-3 sentences on why collectors do or don't want this expression, independent of this person",
+   "factors": ["2-5 short chips like 'Annual release', 'Allocated', '15 year age statement'"],
+   "breakdown": {
+     "scarcity": {"score": 1-5, "note": "how hard it is to find and why (production size, allocation, release pattern)"},
+     "demand": {"score": 1-5, "note": "how hard collectors chase it"},
+     "value": {"score": 1-5, "note": "does it hold or gain value after purchase; secondary vs retail"},
+     "series": {"score": 1-5, "note": "part of a line, vertical or annual run people complete? which one"},
+     "prestige": {"score": 1-5, "note": "producer and label reputation"}
+   },
+   "trend": "rising" | "steady" | "falling",
+   "trend_note": "1 sentence on where collector interest and prices are heading",
+   "look_for": "what separates a better example: batch/year, label or bottle details, store picks, box/tube, fill level; '' if nothing",
+   "keep_or_open": "1 sentence: drink it, or keep sealed, and why",
+   "similar": ["0-3 expressions collectors pair with or compare to it"]
+ },
  "for_you": {"score": 0-100, "summary": "1 sentence", "pros": ["0-3 short"], "cons": ["0-3 short"]},
  "price": {"typical_retail": "e.g. 'about $60-70' or ''", "secondary": "e.g. 'about $150-200' or ''", "shelf_verdict": "if a shelf price was given: is it fair? else ''"},
  "facts": {"proof": "", "age": "", "mashbill": "", "release": "", "availability": ""},
@@ -131,11 +147,17 @@ function clampResult(r: any) {
   const n = (v: any) => Math.max(0, Math.min(100, Math.round(Number(v) || 0)));
   const s = (v: any, m = 400) => (typeof v === "string" ? v.slice(0, m) : "");
   const l = (v: any, k = 5) => (Array.isArray(v) ? v.slice(0, k).map((x) => s(x, 80)).filter(Boolean) : []);
-  const c = r.collectability || {}, f = r.for_you || {}, p = r.price || {}, fa = r.facts || {};
+  const c = r.collectability || {}, f = r.for_you || {}, p = r.price || {}, fa = r.facts || {}, bd = c.breakdown || {};
+  const b5 = (x: any) => ({ score: Math.max(0, Math.min(5, Math.round(Number(x?.score) || 0))), note: s(x?.note, 240) });
   return {
     call: ["grab", "consider", "pass"].includes(r.call) ? r.call : "consider",
     headline: s(r.headline, 80), why: s(r.why, 400),
-    collectability: { score: n(c.score), label: s(c.label, 30), summary: s(c.summary), factors: l(c.factors) },
+    collectability: {
+      score: n(c.score), label: s(c.label, 30), summary: s(c.summary, 600), factors: l(c.factors),
+      breakdown: { scarcity: b5(bd.scarcity), demand: b5(bd.demand), value: b5(bd.value), series: b5(bd.series), prestige: b5(bd.prestige) },
+      trend: ["rising", "steady", "falling"].includes(c.trend) ? c.trend : "", trend_note: s(c.trend_note, 240),
+      look_for: s(c.look_for, 400), keep_or_open: s(c.keep_or_open, 240), similar: l(c.similar, 3),
+    },
     for_you: { score: n(f.score), summary: s(f.summary), pros: l(f.pros, 3), cons: l(f.cons, 3) },
     price: { typical_retail: s(p.typical_retail, 60), secondary: s(p.secondary, 60), shelf_verdict: s(p.shelf_verdict, 200) },
     facts: { proof: s(fa.proof, 40), age: s(fa.age, 40), mashbill: s(fa.mashbill, 80), release: s(fa.release, 80), availability: s(fa.availability, 80) },
@@ -164,7 +186,7 @@ async function askClaude(key: string, i: ReturnType<typeof cleanInput>) {
       res = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST", signal: ctl.signal,
         headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-        body: JSON.stringify({ model: MODEL, max_tokens: 1500, system: SYSTEM, messages, ...(tools.length ? { tools } : {}) }),
+        body: JSON.stringify({ model: MODEL, max_tokens: 2500, system: SYSTEM, messages, ...(tools.length ? { tools } : {}) }),
       });
     } finally { clearTimeout(timer); }
     if (!res.ok) {
@@ -210,7 +232,7 @@ Deno.serve(async (req) => {
   try { body = await req.json(); } catch { return reply(req, 400, { error: "json" }); }
   const input = cleanInput(body);
   if (!input.bottle.name) return reply(req, 400, { error: "bottle" });
-  const key = await sha(JSON.stringify({ m: MODEL, b: input.bottle, p: input.profile, c: input.context }));
+  const key = await sha(JSON.stringify({ v: 2, m: MODEL, b: input.bottle, p: input.profile, c: input.context }));
 
   // same question recently? answer from the log, free
   if (!input.fresh) {

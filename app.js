@@ -732,6 +732,7 @@ window.CollectionApp = {
   known: function () { var l = Array.from(BM.values()); GUIDE.bot.forEach(function (g) { if (!BM.has(g.id)) l.push(g); }); return l; },
   cola: function () { return COLA.list || []; },
   guide: function (id) { return GUIDE.byId.get(id) || null; },
+  guideAll: function () { return GUIDE.list; },
   guideInfo: function () { return { av: GUIDE.av, rel: GUIDE.rel, n: GUIDE.list.length, built: GUIDE.built }; },
   state: function (id) { return ds(id); },
   mine: function (id) { return bs(id); },

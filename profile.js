@@ -21,7 +21,7 @@ var INTERESTS = [['annual', 'Annual limited releases'], ['sb', 'Single barrels &
   ['bib', 'Bottled-in-bond'], ['disc', 'Discontinued & dusty'], ['export', 'Overseas editions'], ['craft', 'Craft & independent']];
 var BIG = ['Buffalo Trace', 'Heaven Hill', 'Wild Turkey', 'James B. Beam', 'Four Roses', 'Maker\'s Mark', 'Michter\'s', 'Old Forester', 'Brown-Forman', 'Barton 1792', 'Jack Daniel\'s', 'Diageo', 'Lux Row', 'Angel\'s Envy'];
 var PRODUCERS = ['Buffalo Trace', 'Heaven Hill', 'Wild Turkey', 'James B. Beam', 'Four Roses', 'Maker\'s Mark', 'Michter\'s', 'Old Forester', 'Brown-Forman', 'Barton 1792', 'Willett', 'Jack Daniel\'s', 'Bardstown Bourbon Company', 'Angel\'s Envy'];
-var BAND = [[75, 'Strong match'], [60, 'Good match'], [45, 'Maybe'], [0, 'Not your style']];
+var BAND = [[75, 'Strong match'], [60, 'Good match'], [45, 'Partial match'], [0, 'Not your style']];
 var KEY = '_profile', OLDKEY = 'collection.fairclouds.proofpref';
 
 function lab(list, k) { for (var i = 0; i < list.length; i++) if (list[i][0] === k) return list[i][1]; return k; }

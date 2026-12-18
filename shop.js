@@ -20,6 +20,26 @@ var BANDS = [[85, 'Trophy', 'b-trophy'], [70, 'Highly collectible', 'b-high'], [
 function band(sc) { for (var i = 0; i < BANDS.length; i++) if (sc >= BANDS[i][0]) return BANDS[i]; return BANDS[BANDS.length - 1]; }
 var CALL = { grab: ['Grab it', 'c-grab'], consider: ['Worth a look', 'c-consider'], pass: ['Pass', 'c-pass'] };
 
+/* ---------- built-in rating for a bottle; registry entries borrow the rating of the guide bottle they name
+   ("Weller C.Y.P.B." -> "W.L. Weller C.Y.P.B.") when every meaningful word of the label name is in it ---------- */
+var STOP = { bourbon: 1, whiskey: 1, whisky: 1, kentucky: 1, straight: 1, the: 1, of: 1, and: 1, a: 1, brand: 1, tennessee: 1 }, GM = {};
+function guideOf(b) {
+  if (!b) return null;
+  var g = A.guide(b.id); if (g) return g;
+  if (b.src !== 'cola') return null;
+  if (GM[b.id] !== undefined) return GM[b.id];
+  var ws = S.words(b.name).filter(function (w) { return !STOP[w]; }), best = null, extra = 99;
+  if (ws.length >= 2) A.guideAll().forEach(function (e) {
+    var t = {}; S.words(e.n + ' ' + e.br).forEach(function (w) { t[w] = 1; });
+    (e.al || []).forEach(function (a) { S.words(a).forEach(function (w) { t[w] = 1; }); });
+    if (!ws.every(function (w) { return t[w]; })) return;
+    var x = S.words(e.n).filter(function (w) { return !STOP[w] && ws.indexOf(w) < 0; }).length;
+    if (x < extra) { extra = x; best = e; }
+  });
+  GM[b.id] = best && extra <= 2 ? Object.assign({ via: true }, best) : null;
+  return GM[b.id];
+}
+
 /* ---------- search index ---------- */
 function known() {
   var l = A.known();
@@ -56,7 +76,7 @@ function stateTag(id) {
 function scorePill(g) { if (!g) return '<span class="spill b-none" title="Not rated yet">\u2014</span>'; var bd = band(g.sc); return '<span class="spill ' + bd[2] + '" title="Collectability: ' + bd[1] + '">' + g.sc + '</span>'; }
 function sugRow(id, i) {
   var b = A.bottle(id); if (!b) return '';
-  var g = A.guide(id);
+  var g = guideOf(b);
   return '<button type="button" class="sug' + (i === ST.hi ? ' hi' : '') + '" data-sopen="' + esc(id) + '" data-i="' + i + '"><span class="st"><span class="nm">' + esc(b.name) + '</span> ' + stateTag(id) +
     '<span class="meta">' + esc(meta(b, g)) + '</span></span>' + scorePill(g) + '</button>';
 }
@@ -70,7 +90,7 @@ function results() {
   ids.forEach(function (id) { var b = A.bottle(id); if (b) names[S.norm(b.name)] = 1; });
   var reg = [], rl = q.length >= 3 ? registry() : null;
   if (rl) reg = S.rank(rl, q, { limit: ST.regOpen ? 25 : 4, fuzzy: false }).map(function (r) { return r.ref; })
-    .filter(function (id) { var b = A.bottle(id); return b && ids.indexOf(id) < 0 && !names[S.norm(b.name)]; });
+    .filter(function (id) { var b = A.bottle(id), gg = b && guideOf(b); return b && ids.indexOf(id) < 0 && !names[S.norm(b.name)] && !(gg && ids.indexOf(gg.id) >= 0); });
   LAST = ids.concat(reg);
   var h = '';
   if (kn.length) h += '<p class="muted small skey">Number = collectability, 0\u2013100</p><div class="sugs">' + ids.map(sugRow).join('') + '</div>';
@@ -127,21 +147,22 @@ function quick(b, g, cf, fy, price) {
   var call, head, why;
   if (cf.st === 'own') { call = 'pass'; head = 'Already in your collection'; why = cf.why; }
   else if (cf.v === 'buy') { call = 'grab'; head = 'Fills a gap in your collection'; why = cf.why; }
-  else if (fy) {
-    call = fy.score >= 72 ? 'grab' : fy.score >= 52 ? 'consider' : 'pass';
-    head = fy.label + ' for you';
-    why = (fy.pros[0] || fy.cons[0] || '') + (fy.pros[0] && fy.cons[0] ? '; ' + fy.cons[0].charAt(0).toLowerCase() + fy.cons[0].slice(1) : '') + '.';
+  else if (fy && (fy.pros.length || fy.cons.length)) {
+    /* the call follows the same bands as the "For you" label, so the two can't disagree */
+    call = { 'Strong match': 'grab', 'Good match': 'consider', 'Partial match': 'consider', 'Not your style': 'pass' }[fy.label] || 'consider';
+    head = fy.label === 'Not your style' ? 'Not your style' : fy.label + ' for you';
+    why = (fy.pros[0] || fy.cons[0]) + (fy.pros[0] && fy.cons[0] ? '; ' + fy.cons[0].charAt(0).toLowerCase() + fy.cons[0].slice(1) : '') + '.';
   } else if (g) {
     call = g.sc >= 70 ? 'grab' : g.sc >= 45 ? 'consider' : 'pass';
     head = band(g.sc)[1]; why = g.tk;
-  } else { call = 'consider'; head = 'No built-in rating'; why = 'Ask Claude for a live read on this one.'; }
+  } else { call = 'consider'; head = 'No built-in rating yet'; why = 'This label isn\'t in the built-in guide. Claude\'s analysis covers it.'; }
   var pr = Number(price) || 0, ms = g && g.msrp;
   if (pr && ms && pr > ms * 1.5 && call === 'grab') { call = 'consider'; why += ' But ' + money(pr) + ' is well over typical retail (about ' + money(ms) + ').'; }
   return { call: call, head: head, why: why };
 }
 
 /* ---------- Claude ---------- */
-function aiKey(id, price) { var p = P.get(); return id + '|' + (Number(price) || '') + '|' + JSON.stringify(P.forAI(p)); }
+function aiKey(id, price) { var p = P.get(); return 'v2:' + id + '|' + (Number(price) || '') + '|' + JSON.stringify(P.forAI(p)); }
 function aiCacheGet(k) { var c = lsGet(AKEY, {}), e = c[k]; return e && Date.now() - e.t < TTL ? e.d : null; }
 function aiCachePut(k, d) {
   var c = lsGet(AKEY, {}); c[k] = { t: Date.now(), d: d };
@@ -149,7 +170,7 @@ function aiCachePut(k, d) {
   lsSet(AKEY, c);
 }
 function aiBody(id, price, fresh) {
-  var b = A.bottle(id), g = A.guide(id), cf = collFit(id), d = A.detail(id), RL = A.guideInfo();
+  var b = A.bottle(id), g = guideOf(b), cf = collFit(g && g.via ? g.id : id), d = A.detail(id), RL = A.guideInfo();
   return {
     fresh: !!fresh,
     bottle: { name: b.name, brand: b.brand, producer: b.producer || (g && g.p), cat: b.cat || (g && g.c), proof: b.proof || (g && g.pf), age: b.age || (g && g.age), year: b.year, place: b.place,
@@ -206,8 +227,12 @@ function aiFresh(id) {
 function bar(sc, cls) { return '<div class="gauge ' + cls + '"><i style="width:' + Math.max(3, sc) + '%"></i></div>'; }
 function viewBottle(id) {
   var b = A.bottle(id);
+  if (!b && !A.colaReady()) {   /* a label-registry bottle opened directly (reload, link): wait for the registry */
+    A.loadCola(function () { if (location.hash === '#/shop/' + encodeURIComponent(id)) A.render(); });
+    return '<div data-shop class="shop"><p><a href="#/shop">\u2190 Search</a></p><p class="muted">Loading\u2026</p></div>';
+  }
   if (!b) return '<div data-shop class="shop"><p><a href="#/shop">\u2190 Search</a></p><div class="empty">That bottle isn\'t in the catalog.</div></div>';
-  var g = A.guide(id), RL = A.guideInfo(), price = ST.price[id] || '', p = P.get(), cf = collFit(id), d = A.detail(id);
+  var g = guideOf(b), RL = A.guideInfo(), price = ST.price[id] || '', p = P.get(), cf = collFit(g && g.via ? g.id : id), d = A.detail(id);
   var fy = P.fit(p, b, g, price), a = ST.ai[id], ai = a && a.s === 'done' ? a.d.result : null, q = quick(b, g, cf, fy, price);
   var call = ai ? ai.call : q.call, head = ai ? ai.headline : q.head, why = ai ? ai.why : q.why, s = A.mine(id), hs = A.state(id);
   var h = '<div data-shop class="shop sb"><div class="crumb"><a href="#/shop">\u2190 Search</a></div><h1 class="bname">' + esc(b.name) + '</h1><div class="meta">' + esc(meta(b, g)) + '</div>';
@@ -228,17 +253,34 @@ function viewBottle(id) {
   if (p.ceiling && pr && !Number(d.max)) lines.push('Your usual ceiling: ' + money(p.ceiling) + (pr <= p.ceiling ? ' \u2014 within it.' : ' \u2014 over it.'));
   if (!lines.length) lines.push('<span class="muted">Enter the shelf price to check it' + (g ? '.' : ' (no typical retail on file for this one).') + '</span>');
   h += '<div class="small" style="margin-top:.5rem">' + lines.map(function (x) { return '<div>' + x + '</div>'; }).join('') + '</div></div>';
-  /* collectability */
-  var csc = ai ? ai.collectability.score : g ? g.sc : null;
-  h += '<div class="card"><div class="row spread"><h3>Collectability</h3>' + (csc != null ? '<span class="spill big ' + band(csc)[2] + '">' + csc + '</span>' : '<span class="muted small">Not rated</span>') + '</div>';
-  if (csc != null) h += bar(csc, band(csc)[2]) + '<div class="blabel">' + esc(ai ? (ai.collectability.label || band(csc)[1]) : band(csc)[1]) + ' <span class="muted small">for a typical collector</span></div>';
-  if (ai) {
-    if (ai.collectability.summary) h += '<p>' + esc(ai.collectability.summary) + '</p>';
-    if (ai.collectability.factors.length) h += '<div class="chips">' + ai.collectability.factors.map(function (f) { return '<span class="tag">' + esc(f) + '</span>'; }).join('') + '</div>';
-    if (g) h += '<p class="small muted">Built-in rating: ' + g.sc + ' (' + band(g.sc)[1].toLowerCase() + ').</p>';
-  } else if (g) {
-    h += '<p>' + esc(g.tk) + '</p><div class="chips"><span class="tag">' + esc(RL.av[g.av]) + '</span><span class="tag">' + esc(RL.rel[g.rel]) + '</span>' + (g.age ? '<span class="tag">' + esc(g.age) + '</span>' : '') + '</div>';
-  } else h += '<p class="muted small">This bottle is not in the built-in guide' + (b.src === 'cola' ? ' (it comes from the federal label registry, which only records that a label was approved)' : '') + '. Claude\'s analysis covers it.</p>';
+  /* collectability: about the expression itself, for any collector (never lowered because you own it or it isn't your style) */
+  var ac = ai && ai.collectability, csc = ac ? ac.score : g ? g.sc : null;
+  h += '<div class="card coll"><div class="row spread"><h3>Collectability</h3>' + (csc != null ? '<span class="spill big ' + band(csc)[2] + '">' + csc + '</span>' : '<span class="muted small">Not rated</span>') + '</div>';
+  if (csc != null) h += bar(csc, band(csc)[2]) + '<div class="blabel">' + esc(ac ? (ac.label || band(csc)[1]) : band(csc)[1]) + ' <span class="muted small">for a typical collector, whatever your verdict above</span></div>';
+  if (g && g.via) h += '<p class="small muted">Rated as <a href="#/shop/' + esc(encodeURIComponent(g.id)) + '">' + esc(g.n) + '</a>, the same expression in the built-in guide.</p>';
+  if (ac) {
+    if (ac.summary) h += '<p>' + esc(ac.summary) + '</p>';
+    var BD = [['scarcity', 'Scarcity'], ['demand', 'Collector demand'], ['value', 'Holds value'], ['series', 'Series / completion'], ['prestige', 'Prestige']];
+    var rows = BD.filter(function (x) { return ac.breakdown && ac.breakdown[x[0]] && (ac.breakdown[x[0]].score || ac.breakdown[x[0]].note); });
+    if (rows.length) h += '<div class="bdown">' + rows.map(function (x) {
+      var v = ac.breakdown[x[0]], pips = '';
+      for (var k = 1; k <= 5; k++) pips += '<i' + (k <= v.score ? ' class="on"' : '') + '></i>';
+      return '<div class="bd"><div class="bdh"><span>' + x[1] + '</span><span class="pips" aria-label="' + v.score + ' of 5">' + pips + '</span></div>' + (v.note ? '<div class="small muted">' + esc(v.note) + '</div>' : '') + '</div>';
+    }).join('') + '</div>';
+    if (ac.trend || ac.trend_note) h += '<p><b>Trend:</b> ' + (ac.trend ? '<span class="trend t-' + ac.trend + '">' + { rising: '\u2197 Rising', steady: '\u2192 Steady', falling: '\u2198 Falling' }[ac.trend] + '</span> ' : '') + esc(ac.trend_note) + '</p>';
+    if (ac.look_for) h += '<p><b>What to look for:</b> ' + esc(ac.look_for) + '</p>';
+    if (ac.keep_or_open) h += '<p><b>Keep or open:</b> ' + esc(ac.keep_or_open) + '</p>';
+    if (ac.similar && ac.similar.length) h += '<p><b>Collectors compare it with:</b> ' + ac.similar.map(esc).join(', ') + '</p>';
+    if (ac.factors.length) h += '<div class="chips">' + ac.factors.map(function (f) { return '<span class="tag">' + esc(f) + '</span>'; }).join('') + '</div>';
+  } else if (a && a.s === 'loading') h += '<p class="small muted">Claude\'s detailed breakdown (scarcity, demand, value, series, trend) is on its way\u2026</p>';
+  if (g) {
+    var gl = [['Built-in take', esc(g.tk)], ['Availability', esc(RL.av[g.av])], ['Release', esc(RL.rel[g.rel])]];
+    if (g.age) gl.push(['Age statement', esc(g.age)]);
+    if (g.msrp) gl.push(['Typical retail', 'about ' + money(g.msrp)]);
+    gl.push(['Style', esc(P.label(P.STYLES, g.m))]);
+    var dl = '<dl class="facts">' + gl.map(function (x) { return '<dt>' + x[0] + '</dt><dd>' + x[1] + '</dd>'; }).join('') + '</dl>';
+    h += ac ? '<details class="small"><summary>Built-in rating: ' + g.sc + ' (' + band(g.sc)[1].toLowerCase() + ')</summary>' + dl + '</details>' : dl;
+  } else if (!ac) h += '<p class="muted small">This bottle is not in the built-in guide' + (b.src === 'cola' ? ' (it comes from the federal label registry, which only records that a label was approved)' : '') + '. Claude\'s analysis covers it.</p>';
   h += '</div>';
   /* for you */
   h += '<div class="card"><div class="row spread"><h3>For you</h3>' + (ai ? '<span class="spill big ' + band(ai.for_you.score)[2] + '">' + ai.for_you.score + '</span>' : fy ? '<span class="spill big ' + band(fy.score)[2] + '">' + fy.score + '</span>' : '') + '</div>';

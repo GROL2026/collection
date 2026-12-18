@@ -122,3 +122,10 @@ notes, and photos of the front label and the receipt. Export shelf (CSV) is on t
   (set to 100 on Dec 18 2026); barcodes don't.
 - Replacement value is for insurance; the app has no sell feature (Ohio does not allow private resale).
 - Tests: `node --test tests/*.test.js` (shelf.test.js covers the move from Have, filters, CSV and the sync keys).
+
+## Shelf insights
+
+`#/shelf/insights` (the card at the top of the Shelf): a character line for the shelf, unicorns, trophy case, how rare,
+who made it, proof ladder, age, style, flavors, sets in progress, doubles, gaps and store-price value. Worked out in
+the browser from the shelf plus `data/guide.json` and the Handbook collections (`insights.js`); no AI call. Tap a bar
+to see its bottles. Stoppers count toward sets but not as bottles.

@@ -171,15 +171,18 @@ function chips(list, cur) {
 function viewShelf(p) {
   A.setNav('shelf');
   if (p[2] === 'scan') return invView();
+  if (p[2] === 'insights' && window.CollectionInsights) return window.CollectionInsights.view();
   var e = p[2] === 'e' ? decodeURIComponent(p[3] || '') : '';
   var all = records(shelf()), s = summary(all), ro = readOnly();
+  var acc = all.filter(function (r) { var b = r.st !== 'gone' && A.bottle(r.e); return b && b.cat === 'accessory'; }).length;
   var h = '<h1>Shelf</h1>';
   if (!shelf()._on) h += '<p class="muted small">Setting up your shelf from your Have list\u2026</p>';
   h += '<div class="stats">' +
-    '<div class="card stat">' + s.n + '<small>bottles on the shelf</small></div>' +
-    '<div class="card stat">' + s.open + '<small>open \u00b7 ' + s.sealed + ' sealed</small></div>' +
+    '<div class="card stat">' + (s.n - acc) + '<small>bottles on the shelf' + (acc ? ' + ' + acc + ' stopper' + (acc > 1 ? 's' : '') : '') + '</small></div>' +
+    '<div class="card stat">' + s.open + '<small>open \u00b7 ' + Math.max(0, s.sealed - acc) + ' sealed</small></div>' +
     '<div class="card stat">' + (s.paid ? money(Math.round(s.paid)) : '\u2014') + '<small>paid, all-in</small></div>' +
     '<div class="card stat">' + (s.valued ? money(Math.round(s.value)) : '\u2014') + '<small>' + (s.valued ? 'replacement value (' + s.valued + ' of ' + s.n + ')' : 'replacement value') + '</small></div></div>';
+  if (!e && window.CollectionInsights) h += window.CollectionInsights.teaser();
   if (e) {
     h += '<div class="card"><div class="row spread"><div><div class="crumb"><a href="#/shelf">\u2190 Whole shelf</a></div><b>' + esc(nameOf(e)) + '</b></div>' +
       '<div class="row">' + (ro ? '' : '<button class="primary" data-act="sh-another" data-b="' + esc(e) + '">+ Add another</button>') + '<a class="btn" href="#/bottles/' + esc(encodeURIComponent(e)) + '">Bottle card</a></div></div></div>';

@@ -3,7 +3,11 @@
 Bourbon wishlist and collection planner. Static site, zero cost, no build step.
 
 - `index.html`, `style.css`, `app.js` - the site
-- `verdict.js` - the "Should I buy?" tab (#/buy)
+- `shop.js` - the Shop tab (#/shop, old #/buy links redirect): search-as-you-type, bottle card, Claude's live analysis
+- `search.js` - forgiving predictive search (typos, nicknames, shorthand); pure functions, tested in `tests/shop.test.js`
+- `profile.js` - "My collector profile" (Settings) and the "For you" score
+- `data/guide.json` - the Shop guide: ~380 expressions with built-in collectability ratings (built by `tools/build_guide.py` from `tools/guide_src.py`)
+- `supabase/functions/analyze` - Edge Function that asks Claude about one bottle (see below)
 - `sync.js` - optional sign-in and household sync (Supabase). `vendor/` holds the pinned supabase-js build
 - `data/bottles.json` - the bottle catalog (Step 2 will grow this)
 - `data/collections.json` - starter collections from The Bourbon Collector's Handbook 2026
@@ -48,8 +52,24 @@ which only delivers to project members until a custom SMTP sender is set up (Sup
 ## TTB label registry (Step 2 data)
 
 `data/cola.json` holds ~22,700 domestic whiskey products (one per brand + product name) taken from the federal label approvals.
-It is loaded only when the Catalog, "Add bottle" or "Should I buy?" search is used. A registry bottle is copied into the household's
+It is loaded only when the Catalog, "Add bottle" or Shop search is used. A registry bottle is copied into the household's
 own bottles (`customBottles`, which syncs) the first time you tap Have, Want or Add on it, so wishlists and collections never depend on
 this file staying the same. It shows what exists, not what is for sale: no price, proof or age.
 
 Rebuild after a crawl (from the `collection` working folder, not this repo): `py tools\export_cola.py`, then copy `data\cola.json` here.
+
+## Shop tab and Claude's live analysis
+
+Shop is built for standing in a store: one search box (suggestions as you type, typos and nicknames OK), then one card per
+bottle with the bottom line (Grab it / Worth a look / Pass), collectability 0-100, "For you" (from the collector profile in
+Settings), a price check and how it fits your collections.
+
+- **Built-in rating** (instant, offline, free): `data/guide.json`. Edit `tools/guide_src.py` and run `py tools\build_guide.py`.
+- **Collector profile**: stored per person as `U.bottles._profile`, so it syncs through `user_bottles` with no schema change.
+- **Claude's live analysis**: only for the bottle someone opens (never for search results or the registry). The browser calls the
+  Supabase Edge Function `analyze` (signed-in owner/member only), which calls the Claude API with web search and logs every answer in
+  `public.ai_analyses` (tokens and searches, for cost tracking). Same bottle + same profile + same price within 7 days = saved answer,
+  no new API call; the browser also keeps answers for 7 days. Daily limit per person: 25 fresh analyses.
+  - Needs the secret `ANTHROPIC_API_KEY` (Supabase dashboard > Edge Functions > Secrets). Without it the site shows the built-in rating only.
+  - Optional secrets: `AI_MODEL` (default `claude-sonnet-5-5`), `AI_DAILY_LIMIT` (25), `AI_MAX_SEARCHES` (3, 0 = no web search), `AI_ALLOW_FRIENDS` (`1`).
+  - Usage so far (Supabase SQL editor): `select date(created_at), count(*), sum(input_tokens), sum(output_tokens), sum(searches) from ai_analyses group by 1 order by 1 desc;`

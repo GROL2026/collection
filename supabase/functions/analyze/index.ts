@@ -1,0 +1,231 @@
+// "analyze" Edge Function - live Claude analysis for the Shop tab of collection.fairclouds.com.
+//
+// The browser sends one bottle, the person's collector profile and how the bottle sits in their collections.
+// This function checks who is asking (signed-in household member), looks for a recent identical answer (cache),
+// enforces a per-person daily limit, then asks Claude (with web search for current releases, availability and prices)
+// and returns a small JSON verdict. Every answer is logged in public.ai_analyses with its token and search counts.
+//
+// Secrets / settings (Supabase dashboard > Edge Functions > Secrets):
+//   ANTHROPIC_API_KEY   required. Without it the function answers 503 {error:"not_configured"} and the site
+//                       quietly shows only the built-in ratings.
+//   AI_MODEL            optional, default claude-sonnet-5-5
+//   AI_DAILY_LIMIT      optional, default 25 fresh analyses per person per 24 hours (cache hits are free)
+//   AI_MAX_SEARCHES     optional, default 3 web searches per analysis (0 turns web search off)
+//   AI_ALLOW_FRIENDS    optional, "1" lets read-only "friend" members use it too (default: owner/member only)
+// SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase automatically.
+
+import { createClient } from "jsr:@supabase/supabase-js@2";
+
+const MODEL = Deno.env.get("AI_MODEL") || "claude-sonnet-5-5";
+const DAILY = Number(Deno.env.get("AI_DAILY_LIMIT") || 25);
+const SEARCHES = Number(Deno.env.get("AI_MAX_SEARCHES") ?? 3);
+const FRIENDS = Deno.env.get("AI_ALLOW_FRIENDS") === "1";
+const CACHE_DAYS = 7;
+const ORIGINS = ["https://collection.fairclouds.com", "http://localhost:8000", "http://127.0.0.1:8000"];
+
+function cors(req: Request) {
+  const o = req.headers.get("origin") || "";
+  return {
+    "Access-Control-Allow-Origin": ORIGINS.includes(o) ? o : ORIGINS[0],
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Vary": "Origin",
+  };
+}
+function reply(req: Request, status: number, body: unknown) {
+  return new Response(JSON.stringify(body), { status, headers: { ...cors(req), "Content-Type": "application/json" } });
+}
+
+// ---------- input clean-up (everything from the browser is untrusted) ----------
+function str(v: unknown, max = 200): string { return typeof v === "string" ? v.slice(0, max).trim() : typeof v === "number" ? String(v) : ""; }
+function num(v: unknown): number | null { const n = Number(v); return Number.isFinite(n) && n > 0 && n < 100000 ? n : null; }
+function list(v: unknown, max = 20, len = 60): string[] { return Array.isArray(v) ? v.slice(0, max).map((x) => str(x, len)).filter(Boolean) : []; }
+
+function cleanInput(b: any) {
+  const bo = b?.bottle || {};
+  const pr = b?.profile || {};
+  const cx = b?.context || {};
+  return {
+    bottle: {
+      name: str(bo.name, 200), brand: str(bo.brand, 120), producer: str(bo.producer, 120), type: str(bo.cat, 40),
+      proof: num(bo.proof), age: str(bo.age, 40), year: num(bo.year), place: str(bo.place, 60),
+      labelYears: str(bo.labelYears, 20), source: str(bo.src, 20),
+      builtIn: bo.guide ? { score: num(bo.guide.score), take: str(bo.guide.take, 400), release: str(bo.guide.release, 60), availability: str(bo.guide.availability, 60), msrp: num(bo.guide.msrp) } : null,
+    },
+    profile: {
+      collectorType: str(pr.type, 40), proofLow: num(pr.lo), proofHigh: num(pr.hi),
+      likes: list(pr.likes), avoids: list(pr.avoids), styles: list(pr.styles), producers: list(pr.producers, 30),
+      interests: list(pr.interests), maxPerBottle: num(pr.ceiling), state: str(pr.state, 40), notes: str(pr.notes, 400),
+    },
+    context: {
+      haveIt: !!cx.have, onWishlist: !!cx.want, householdOwner: str(cx.owner, 80),
+      shelfPrice: num(cx.price), maxAllIn: num(cx.max),
+      collections: Array.isArray(cx.collections) ? cx.collections.slice(0, 12).map((c: any) => ({ name: str(c.name, 120), status: str(c.status, 20), countsTowardGoal: !!c.inGoal, goalProgress: str(c.progress, 40) })) : [],
+      appVerdict: str(cx.verdict, 20),
+    },
+    fresh: !!b?.fresh,
+  };
+}
+
+async function sha(s: string) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return Array.from(new Uint8Array(d)).map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+// ---------- the prompt ----------
+const SYSTEM = `You are the in-store advisor inside a bourbon and American whiskey collection app. The person is standing in a store, looking at a bottle on the shelf, and reading your answer on a phone. Be quick, concrete and honest.
+
+Judge two things:
+1. COLLECTABILITY for a typical American whiskey collector: scarcity/allocation, release type (core, annual limited, one-off, single barrel, store pick), age statement, producer prestige, secondary-market demand and value retention, whether it belongs to a series people try to complete, and whether it is discontinued.
+2. FIT FOR THIS PERSON: their collector type, proof range, flavours they like and avoid, preferred styles and producers, what they like collecting, their per-bottle spending ceiling, and how the bottle sits in their own collections (the app's verdict and goals are given; a bottle that fills a missing slot in an Active collection matters a lot; a bottle they or their household already own is normally a pass unless they collect duplicates).
+
+Use web search when it would change the answer: recent or 2025-2026 releases you may not know, current availability, typical current retail and secondary prices, a discontinuation or re-release, or which state the person shops in (control states such as Ohio set fixed retail prices). Do at most a few searches. If the bottle is obscure or ambiguous (for example a federal label-registry name), say what it probably is and lower your confidence rather than inventing details. Never invent batch numbers, proofs or prices; give ranges and say "about" when unsure.
+
+Answer with ONLY one JSON object, no markdown, no text before or after it:
+{
+ "call": "grab" | "consider" | "pass",
+ "headline": "max 8 words, plain",
+ "why": "1-2 short sentences that decide it for this person",
+ "collectability": {"score": 0-100, "label": "Everyday pour" | "Worth a look" | "Collectible" | "Highly collectible" | "Trophy", "summary": "1-2 sentences", "factors": ["2-5 short chips like 'Annual release', 'Allocated', '15 year age statement'"]},
+ "for_you": {"score": 0-100, "summary": "1 sentence", "pros": ["0-3 short"], "cons": ["0-3 short"]},
+ "price": {"typical_retail": "e.g. 'about $60-70' or ''", "secondary": "e.g. 'about $150-200' or ''", "shelf_verdict": "if a shelf price was given: is it fair? else ''"},
+ "facts": {"proof": "", "age": "", "mashbill": "", "release": "", "availability": ""},
+ "recent": "anything new from 2025-2026 worth knowing, or ''",
+ "confidence": "high" | "medium" | "low"
+}
+Score bands: 0-29 Everyday pour, 30-49 Worth a look, 50-69 Collectible, 70-84 Highly collectible, 85-100 Trophy. "grab" = buy it now if the price is sane; "consider" = good but not essential, or only at the right price; "pass" = skip.`;
+
+function userText(i: ReturnType<typeof cleanInput>) {
+  const today = new Date().toISOString().slice(0, 10);
+  return `Today is ${today}.
+
+BOTTLE ON THE SHELF
+${JSON.stringify(i.bottle, null, 1)}
+
+THIS PERSON'S COLLECTOR PROFILE (empty fields = not set)
+${JSON.stringify(i.profile, null, 1)}
+
+HOW IT SITS IN THEIR COLLECTIONS (from the app)
+${JSON.stringify(i.context, null, 1)}
+
+"builtIn" (if present) is the app's own static rating; agree or disagree with it based on what you know and find.`;
+}
+
+function parseJson(text: string) {
+  const a = text.indexOf("{"), b = text.lastIndexOf("}");
+  if (a < 0 || b <= a) throw new Error("no JSON in the answer");
+  return JSON.parse(text.slice(a, b + 1));
+}
+function clampResult(r: any) {
+  const n = (v: any) => Math.max(0, Math.min(100, Math.round(Number(v) || 0)));
+  const s = (v: any, m = 400) => (typeof v === "string" ? v.slice(0, m) : "");
+  const l = (v: any, k = 5) => (Array.isArray(v) ? v.slice(0, k).map((x) => s(x, 80)).filter(Boolean) : []);
+  const c = r.collectability || {}, f = r.for_you || {}, p = r.price || {}, fa = r.facts || {};
+  return {
+    call: ["grab", "consider", "pass"].includes(r.call) ? r.call : "consider",
+    headline: s(r.headline, 80), why: s(r.why, 400),
+    collectability: { score: n(c.score), label: s(c.label, 30), summary: s(c.summary), factors: l(c.factors) },
+    for_you: { score: n(f.score), summary: s(f.summary), pros: l(f.pros, 3), cons: l(f.cons, 3) },
+    price: { typical_retail: s(p.typical_retail, 60), secondary: s(p.secondary, 60), shelf_verdict: s(p.shelf_verdict, 200) },
+    facts: { proof: s(fa.proof, 40), age: s(fa.age, 40), mashbill: s(fa.mashbill, 80), release: s(fa.release, 80), availability: s(fa.availability, 80) },
+    recent: s(r.recent, 300),
+    confidence: ["high", "medium", "low"].includes(r.confidence) ? r.confidence : "medium",
+  };
+}
+
+async function askClaude(key: string, i: ReturnType<typeof cleanInput>) {
+  const tools: any[] = [];
+  if (SEARCHES > 0) {
+    const t: any = { type: "web_search_20260318", name: "web_search", max_uses: SEARCHES };
+    t.user_location = { type: "approximate", country: "US", timezone: "America/New_York" };
+    if (i.profile.state) t.user_location.region = i.profile.state;
+    tools.push(t);
+  }
+  const messages: any[] = [{ role: "user", content: userText(i) }];
+  let inTok = 0, outTok = 0, searches = 0, text = "";
+  const sources: { url: string; title: string }[] = [];
+  const seen = new Set<string>();
+  for (let turn = 0; turn < 4; turn++) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 100_000);
+    let res: Response;
+    try {
+      res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST", signal: ctl.signal,
+        headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+        body: JSON.stringify({ model: MODEL, max_tokens: 1500, system: SYSTEM, messages, ...(tools.length ? { tools } : {}) }),
+      });
+    } finally { clearTimeout(timer); }
+    if (!res.ok) {
+      const t = await res.text();
+      throw Object.assign(new Error("Claude API " + res.status), { status: res.status, detail: t.slice(0, 500) });
+    }
+    const j = await res.json();
+    inTok += j.usage?.input_tokens || 0; outTok += j.usage?.output_tokens || 0;
+    searches += j.usage?.server_tool_use?.web_search_requests || 0;
+    for (const blk of j.content || []) {
+      if (blk.type === "text") {
+        text += blk.text;
+        for (const c of blk.citations || []) if (c.url && !seen.has(c.url)) { seen.add(c.url); sources.push({ url: c.url, title: String(c.title || "").slice(0, 120) }); }
+      } else if (blk.type === "web_search_tool_result" && Array.isArray(blk.content)) {
+        for (const r of blk.content) if (r.url && !seen.has(r.url) && sources.length < 8) { seen.add(r.url); sources.push({ url: r.url, title: String(r.title || "").slice(0, 120) }); }
+      }
+    }
+    if (j.stop_reason === "pause_turn") { messages.push({ role: "assistant", content: j.content }); text = ""; continue; }
+    break;
+  }
+  return { result: clampResult(parseJson(text)), sources: sources.slice(0, 6), inTok, outTok, searches };
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors(req) });
+  if (req.method !== "POST") return reply(req, 405, { error: "method" });
+
+  const url = Deno.env.get("SUPABASE_URL")!, svc = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+  const admin = createClient(url, svc, { auth: { persistSession: false } });
+
+  // who is asking
+  const jwt = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  const { data: ud, error: ue } = await admin.auth.getUser(jwt);
+  if (ue || !ud?.user) return reply(req, 401, { error: "signin" });
+  const uid = ud.user.id;
+  const { data: mem } = await admin.from("members").select("household_id,role").eq("user_id", uid).limit(1);
+  if (!mem?.length) return reply(req, 403, { error: "household" });
+  if (mem[0].role === "friend" && !FRIENDS) return reply(req, 403, { error: "friend" });
+  const hid = mem[0].household_id;
+
+  let body: any;
+  try { body = await req.json(); } catch { return reply(req, 400, { error: "json" }); }
+  const input = cleanInput(body);
+  if (!input.bottle.name) return reply(req, 400, { error: "bottle" });
+  const key = await sha(JSON.stringify({ m: MODEL, b: input.bottle, p: input.profile, c: input.context }));
+
+  // same question recently? answer from the log, free
+  if (!input.fresh) {
+    const since = new Date(Date.now() - CACHE_DAYS * 864e5).toISOString();
+    const { data: hit } = await admin.from("ai_analyses").select("result,sources,created_at,model").eq("user_id", uid).eq("cache_key", key).eq("cached", false).gte("created_at", since).order("created_at", { ascending: false }).limit(1);
+    if (hit?.length) return reply(req, 200, { ...hit[0], fromCache: true });
+  }
+
+  const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
+  if (!apiKey) return reply(req, 503, { error: "not_configured" });
+
+  // daily limit (fresh calls only)
+  const day = new Date(Date.now() - 864e5).toISOString();
+  const { count } = await admin.from("ai_analyses").select("id", { count: "exact", head: true }).eq("user_id", uid).eq("cached", false).gte("created_at", day);
+  if ((count || 0) >= DAILY) return reply(req, 429, { error: "limit", limit: DAILY });
+
+  try {
+    const a = await askClaude(apiKey, input);
+    const created_at = new Date().toISOString();
+    await admin.from("ai_analyses").insert({
+      user_id: uid, household_id: hid, cache_key: key, bottle_name: input.bottle.name, model: MODEL,
+      result: a.result, sources: a.sources, input_tokens: a.inTok, output_tokens: a.outTok, searches: a.searches, created_at,
+    });
+    return reply(req, 200, { result: a.result, sources: a.sources, created_at, model: MODEL, fromCache: false, left: Math.max(0, DAILY - (count || 0) - 1) });
+  } catch (e: any) {
+    console.error("analyze failed", e?.message, e?.detail || "");
+    const st = e?.status;
+    return reply(req, 502, { error: st === 401 ? "bad_key" : st === 429 || st === 529 ? "busy" : "failed" });
+  }
+});

@@ -129,7 +129,18 @@ window.CollectionSync = {
       return { uid: m.user_id, name: m.display_name || 'Member', role: m.role, bottles: by[m.user_id] || {} };
     });
   },
-  signedIn: function () { return !!S.hid; }
+  signedIn: function () { return !!S.hid; },
+  /* live Claude analysis (Edge Function "analyze"). Resolves {status, data}; never rejects. */
+  analyze: async function (body) {
+    if (!S.hid) return { status: 401, data: { error: 'signin' } };
+    try {
+      var r = await sb.functions.invoke('analyze', { body: body });
+      if (!r.error) return { status: 200, data: r.data };
+      var ctx = r.error.context, st = ctx && ctx.status ? ctx.status : 0, d = {};
+      try { d = ctx && ctx.json ? await ctx.json() : {}; } catch (e) {}
+      return { status: st || 0, data: d && d.error ? d : { error: st ? 'failed' : 'offline' } };
+    } catch (e) { return { status: 0, data: { error: 'offline' } }; }
+  }
 };
 
 /* ---------- sync ---------- */

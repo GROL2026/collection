@@ -257,39 +257,58 @@ async function askClaude(key: string, ask: { system: string; text: string; clamp
     tools.push(t);
   }
   const messages: any[] = [{ role: "user", content: ask.text }];
-  let inTok = 0, outTok = 0, searches = 0, text = "";
+  let inTok = 0, outTok = 0, searches = 0, text = "", stop = "", last: any[] = [];
   const sources: { url: string; title: string }[] = [];
   const seen = new Set<string>();
-  for (let turn = 0; turn < 4; turn++) {
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 100_000);
-    let res: Response;
-    try {
-      res = await fetch("https://api.anthropic.com/v1/messages", {
-        method: "POST", signal: ctl.signal,
-        headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-        body: JSON.stringify({ model: MODEL, max_tokens: ask.maxTokens, system: ask.system, messages, ...(tools.length ? { tools } : {}) }),
-      });
-    } finally { clearTimeout(timer); }
-    if (!res.ok) {
-      const t = await res.text();
-      throw Object.assign(new Error("Claude API " + res.status), { status: res.status, detail: t.slice(0, 500) });
-    }
-    const j = await res.json();
-    inTok += j.usage?.input_tokens || 0; outTok += j.usage?.output_tokens || 0;
-    searches += j.usage?.server_tool_use?.web_search_requests || 0;
-    for (const blk of j.content || []) {
-      if (blk.type === "text") {
-        text += blk.text;
-        for (const c of blk.citations || []) if (c.url && !seen.has(c.url)) { seen.add(c.url); sources.push({ url: c.url, title: String(c.title || "").slice(0, 120) }); }
-      } else if (blk.type === "web_search_tool_result" && Array.isArray(blk.content)) {
-        for (const r of blk.content) if (r.url && !seen.has(r.url) && sources.length < 8) { seen.add(r.url); sources.push({ url: r.url, title: String(r.title || "").slice(0, 120) }); }
+  async function run() {
+    text = "";
+    for (let turn = 0; turn < 4; turn++) {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 100_000);
+      let res: Response;
+      try {
+        res = await fetch("https://api.anthropic.com/v1/messages", {
+          method: "POST", signal: ctl.signal,
+          headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+          body: JSON.stringify({ model: MODEL, max_tokens: ask.maxTokens, system: ask.system, messages, ...(tools.length ? { tools } : {}) }),
+        });
+      } finally { clearTimeout(timer); }
+      if (!res.ok) {
+        const t = await res.text();
+        throw Object.assign(new Error("Claude API " + res.status), { status: res.status, detail: t.slice(0, 500) });
       }
+      const j = await res.json();
+      inTok += j.usage?.input_tokens || 0; outTok += j.usage?.output_tokens || 0;
+      searches += j.usage?.server_tool_use?.web_search_requests || 0;
+      stop = j.stop_reason || ""; last = j.content || [];
+      for (const blk of last) {
+        if (blk.type === "text") {
+          text += blk.text;
+          for (const c of blk.citations || []) if (c.url && !seen.has(c.url)) { seen.add(c.url); sources.push({ url: c.url, title: String(c.title || "").slice(0, 120) }); }
+        } else if (blk.type === "web_search_tool_result" && Array.isArray(blk.content)) {
+          for (const r of blk.content) if (r.url && !seen.has(r.url) && sources.length < 8) { seen.add(r.url); sources.push({ url: r.url, title: String(r.title || "").slice(0, 120) }); }
+        }
+      }
+      if (stop === "pause_turn") { messages.push({ role: "assistant", content: last }); text = ""; continue; }
+      break;
     }
-    if (j.stop_reason === "pause_turn") { messages.push({ role: "assistant", content: j.content }); text = ""; continue; }
-    break;
   }
-  return { result: ask.clamp(parseJson(text)), sources: sources.slice(0, 6), inTok, outTok, searches };
+  await run();
+  let result: any;
+  try { result = ask.clamp(parseJson(text)); } catch {
+    // the answer had no usable JSON (cut off, or prose only): log why, then ask once more for the JSON alone
+    console.error("no JSON, stop_reason", stop, "text", text.slice(0, 300).replace(/\s+/g, " "));
+    if (stop !== "max_tokens" && last.length) {
+      messages.push({ role: "assistant", content: last });
+      messages.push({ role: "user", content: "Reply now with only the JSON object described in your instructions: no more searching, no text before or after it." });
+    } else {
+      messages.length = 0;   // cut off: start over and ask for a shorter answer
+      messages.push({ role: "user", content: ask.text + "\n\nKeep every field short so the whole JSON object fits." });
+    }
+    await run();
+    try { result = ask.clamp(parseJson(text)); } catch (e) { console.error("still no JSON, stop_reason", stop, "text", text.slice(0, 300).replace(/\s+/g, " ")); throw e; }
+  }
+  return { result, sources: sources.slice(0, 6), inTok, outTok, searches };
 }
 
 Deno.serve(async (req) => {
@@ -318,7 +337,7 @@ Deno.serve(async (req) => {
     const sh = cleanShelf(body);
     if (!sh.bottles.length) return reply(req, 400, { error: "shelf" });
     key = "shelf:" + await sha(JSON.stringify({ v: 1, m: MODEL, s: sh.bottles, x: sh.sets, p: sh.profile }));
-    ask = { system: SHELF_SYSTEM, text: shelfText(sh), clamp: clampShelf, state: sh.profile.state, searches: Math.min(SEARCHES, 2), maxTokens: 3000 };
+    ask = { system: SHELF_SYSTEM, text: shelfText(sh), clamp: clampShelf, state: sh.profile.state, searches: Math.min(SEARCHES, 2), maxTokens: 6000 };
     fresh = sh.fresh;
     const n = sh.bottles.reduce((t: number, x: any) => t + (x.count || 1), 0);
     label = "Shelf review (" + n + " bottle" + (n === 1 ? "" : "s") + ")";

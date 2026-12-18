@@ -316,7 +316,8 @@ function linkScan(id) {
     A.toast(r.status === 200 ? 'Barcode saved: next scan opens ' + b.name : r.data && r.data.error === 'friend' ? 'Only household members can save barcodes.' : 'Couldn\'t save the barcode.');
   });
 }
-window.CollectionShop = { lookup: lookup, label: label, labelFor: function (id) { return ST.labelFor[id] || null; }, labelCands: labelCands };
+window.CollectionShop = { lookup: lookup, label: label, labelFor: function (id) { return ST.labelFor[id] || null; }, labelCands: labelCands, scanCands: scanCands, labelLine: labelLine,
+  newFromLabel: function (L, title) { return newFromLabel({ label: L, title: title }); } };
 
 function viewSearch() {
   var cam = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);

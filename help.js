@@ -51,7 +51,7 @@
         '<ul class="sp-points">' +
         '<li><b>Collections with goals</b><span>Pick a collection, set its goals, and watch the progress fill in as you add bottles.</span></li>' +
         '<li><b>Have and Want</b><span>A bottle either of you owns counts for both. Your Want list stays your own.</span></li>' +
-        '<li><b>Shelf</b><span>Every physical bottle you own: sealed or open, fill level, where it is, store pick, barrel, batch and laser code, what you paid, its replacement value, and photos of the label and receipt. Tap Have on a bottle to put one on the shelf.</span></li>' +
+        '<li><b>Shelf</b><span>Every physical bottle you own: sealed or open, fill level, where it is, store pick, barrel, batch and laser code, what you paid, its replacement value, and photos of the label and receipt. Tap Have on a bottle to put one on the shelf. Going through bottles you already own? Shelf &gt; <b>Scan my collection</b> adds them one scan at a time, with no analysis.</span></li>' +
         '<li><b>Bottles</b><span>Search or browse every bottle. In the store? Type a few letters, tap the bottle, and get the bottom line: collectability, fit for you, price and your collections.</span></li>' +
         '<li><b>Yours to change</b><span>The Handbook collections are a starting point. Rename, add, remove or hide anything.</span></li>' +
         '</ul>' +

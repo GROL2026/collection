@@ -12,7 +12,7 @@
 //   AI_DAILY_LIMIT      optional, default 25 fresh analyses per person per 24 hours (cache hits are free)
 //   AI_MAX_SEARCHES     optional, default 3 web searches per analysis (0 turns web search off)
 //   AI_ALLOW_FRIENDS    optional, "1" lets read-only "friend" members use it too (default: owner/member only)
-// SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase automatically.
+// SUPABASE_URL and SUPABASE_SECRET_KEYS are provided by Supabase automatically.
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
@@ -22,6 +22,17 @@ const SEARCHES = Number(Deno.env.get("AI_MAX_SEARCHES") ?? 3);
 const FRIENDS = Deno.env.get("AI_ALLOW_FRIENDS") === "1";
 const CACHE_DAYS = 7;
 const ORIGINS = ["https://collection.fairclouds.com", "http://localhost:8000", "http://127.0.0.1:8000"];
+
+// Server-side key that bypasses row-level security. New projects use SUPABASE_SECRET_KEYS (a JSON dictionary of
+// sb_secret_... keys); the legacy SUPABASE_SERVICE_ROLE_KEY JWT is only a fallback and stops working once legacy keys are off.
+function adminKey(): string {
+  try {
+    const d = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}");
+    const k = d.default || Object.values(d)[0];
+    if (typeof k === "string" && k) return k;
+  } catch { /* fall through */ }
+  return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+}
 
 function cors(req: Request) {
   const o = req.headers.get("origin") || "";
@@ -181,15 +192,16 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors(req) });
   if (req.method !== "POST") return reply(req, 405, { error: "method" });
 
-  const url = Deno.env.get("SUPABASE_URL")!, svc = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-  const admin = createClient(url, svc, { auth: { persistSession: false } });
+  const url = Deno.env.get("SUPABASE_URL")!;
+  const admin = createClient(url, adminKey(), { auth: { persistSession: false } });
 
   // who is asking
   const jwt = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   const { data: ud, error: ue } = await admin.auth.getUser(jwt);
   if (ue || !ud?.user) return reply(req, 401, { error: "signin" });
   const uid = ud.user.id;
-  const { data: mem } = await admin.from("members").select("household_id,role").eq("user_id", uid).limit(1);
+  const { data: mem, error: me } = await admin.from("members").select("household_id,role").eq("user_id", uid).limit(1);
+  if (me) { console.error("members lookup failed", me.message); return reply(req, 502, { error: "failed" }); }
   if (!mem?.length) return reply(req, 403, { error: "household" });
   if (mem[0].role === "friend" && !FRIENDS) return reply(req, 403, { error: "friend" });
   const hid = mem[0].household_id;
@@ -218,10 +230,11 @@ Deno.serve(async (req) => {
   try {
     const a = await askClaude(apiKey, input);
     const created_at = new Date().toISOString();
-    await admin.from("ai_analyses").insert({
+    const { error: ie } = await admin.from("ai_analyses").insert({
       user_id: uid, household_id: hid, cache_key: key, bottle_name: input.bottle.name, model: MODEL,
       result: a.result, sources: a.sources, input_tokens: a.inTok, output_tokens: a.outTok, searches: a.searches, created_at,
     });
+    if (ie) console.error("log insert failed", ie.message);
     return reply(req, 200, { result: a.result, sources: a.sources, created_at, model: MODEL, fromCache: false, left: Math.max(0, DAILY - (count || 0) - 1) });
   } catch (e: any) {
     console.error("analyze failed", e?.message, e?.detail || "");

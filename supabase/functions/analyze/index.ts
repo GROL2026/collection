@@ -73,6 +73,7 @@ function cleanInput(b: any) {
       shelfPrice: num(cx.price), maxAllIn: num(cx.max),
       collections: Array.isArray(cx.collections) ? cx.collections.slice(0, 12).map((c: any) => ({ name: str(c.name, 120), status: str(c.status, 20), countsTowardGoal: !!c.inGoal, goalProgress: str(c.progress, 40) })) : [],
       appVerdict: str(cx.verdict, 20),
+      readFromLabelPhoto: str(cx.label, 400),
     },
     fresh: !!b?.fresh,
   };
@@ -135,7 +136,8 @@ ${JSON.stringify(i.profile, null, 1)}
 HOW IT SITS IN THEIR COLLECTIONS (from the app)
 ${JSON.stringify(i.context, null, 1)}
 
-"builtIn" (if present) is the app's own static rating; agree or disagree with it based on what you know and find.`;
+"builtIn" (if present) is the app's own static rating; agree or disagree with it based on what you know and find.
+"readFromLabelPhoto" (if present) is what was read from the actual bottle on the shelf (batch, year, proof, store pick): judge that specific bottle where it matters.`;
 }
 
 function parseJson(text: string) {

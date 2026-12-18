@@ -331,6 +331,12 @@ document.addEventListener('click', function (e) {
   else if (t.dataset.sask) { var pi = $('#sp'); if (pi) ST.price[t.dataset.sask] = pi.value; ask(t.dataset.sask, !!t.dataset.sfresh); }
   else if (t.dataset.sprof) { setTimeout(function () { var c = $('#profile'); if (c) c.scrollIntoView({ block: 'start' }); }, 60); }
 });
+/* sign-in is restored a moment after the page loads: a bottle opened before that gets its analysis once sync is ready */
+window.addEventListener('collection:synced', function () {
+  var m = /^#\/shop\/(.+)$/.exec(location.hash); if (!m) return;
+  var id = decodeURIComponent(m[1]), a = ST.ai[id];
+  if (a && a.s === 'err' && (a.e === 'signin' || a.e === 'offline')) { delete ST.ai[id]; if (P.get().auto) ask(id); else paintAI(id); }
+});
 window.addEventListener('collection:peers', function () {
   if (!/^#\/shop/.test(location.hash)) return;
   var ae = document.activeElement; if (ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName)) return;

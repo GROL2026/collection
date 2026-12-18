@@ -170,6 +170,7 @@ function chips(list, cur) {
 }
 function viewShelf(p) {
   A.setNav('shelf');
+  if (p[2] === 'scan') return invView();
   var e = p[2] === 'e' ? decodeURIComponent(p[3] || '') : '';
   var all = records(shelf()), s = summary(all), ro = readOnly();
   var h = '<h1>Shelf</h1>';
@@ -184,7 +185,7 @@ function viewShelf(p) {
       '<div class="row">' + (ro ? '' : '<button class="primary" data-act="sh-another" data-b="' + esc(e) + '">+ Add another</button>') + '<a class="btn" href="#/bottles/' + esc(encodeURIComponent(e)) + '">Bottle card</a></div></div></div>';
   }
   h += '<div class="row" style="margin-top:.6rem"><input id="shq" placeholder="Search the shelf: name, location, pick, batch, laser code" value="' + esc(V.q) + '" style="max-width:360px">' +
-    (ro ? '' : '<button class="primary" data-act="sh-new">+ Add bottle</button>') + '<button data-act="sh-csv">Export shelf (CSV)</button></div>';
+    (ro ? '' : '<button class="primary" data-act="sh-new">+ Add bottle</button><a class="btn" href="#/shelf/scan">Scan my collection</a>') + '<button data-act="sh-csv">Export shelf (CSV)</button></div>';
   h += chips([['on', 'On the shelf'], ['sealed', 'Sealed'], ['open', 'Open'], ['gone', 'Left the shelf'], ['all', 'All']], V.st);
   var locs = Object.keys(all.reduce(function (o, r) { if (r.loc) o[r.loc] = 1; return o; }, {})).sort();
   h += '<div class="row small"><label style="margin:0">Location <select id="shloc"><option value="">Any</option>' + locs.map(function (l) { return '<option' + (l === V.loc ? ' selected' : '') + '>' + esc(l) + '</option>'; }).join('') + '</select></label>' +
@@ -362,5 +363,154 @@ function paintList() {
   el.innerHTML = listHtml(p[2] === 'e' ? decodeURIComponent(p[3] || '') : '');
 }
 
-window.CollectionShelf = { have: have, add: add, edit: editDlg };
+
+/* ---------- Scan my collection (inventory mode): scan bottle after bottle straight onto the Shelf, no analysis ----------
+   Barcode first (free, and instant once a barcode has been linked); a label photo when the barcode is unknown.
+   A bottle whose expression is already on the Shelf (for example moved from the old Have list) is asked about once:
+   "that one" updates the existing record (location, label details), "another" adds a second bottle. */
+var LKEY = 'collection.inv.loc';
+var IV = { loc: '', list: [], seen: {}, cur: null };
+try { IV.loc = localStorage.getItem(LKEY) || ''; } catch (e) {}
+function CS() { return window.CollectionShop; }
+function colaP() { return new Promise(function (r) { if (A.colaReady()) r(); else A.loadCola(r); }); }
+function paint() { if (/^#\/shelf\/scan/.test(location.hash)) A.render(); else location.hash = '#/shelf/scan'; }
+function scanNext(mode, side) { if (window.CollectionScan) window.CollectionScan.open({ inventory: true, mode: mode || 'barcode', side: !!side }); }
+function invView() {
+  var ro = readOnly(), c = IV.cur, h = '<div class="crumb"><a href="#/shelf">\u2190 Shelf</a></div><h1>Scan my collection</h1>';
+  if (ro) return h + '<p class="muted">Your household role is read-only.</p>';
+  var locs = {}; records(shelf()).forEach(function (x) { if (x.loc) locs[x.loc] = 1; });
+  h += '<p class="muted small">Scan each bottle\'s barcode; it goes straight onto the Shelf. No verdicts or analysis here. If a barcode isn\'t known yet, take a photo of the front label instead.</p>' +
+    '<div class="card"><label style="margin-top:0">Where are these bottles? (optional)</label><input id="ivloc" list="ivlocs" value="' + esc(IV.loc) + '" placeholder="e.g. Basement cabinet"><datalist id="ivlocs">' +
+    Object.keys(locs).sort().map(function (l) { return '<option value="' + esc(l) + '">'; }).join('') + '</datalist>' +
+    '<div class="row" style="margin-top:.7rem"><button class="primary big" data-act="iv-scan">Scan a bottle</button><button data-act="iv-label">Label photo</button></div></div>';
+  if (c) h += '<div class="card ivcur">' + curHtml(c) + '</div>';
+  if (IV.list.length) {
+    h += '<h2>This session: ' + IV.list.length + '</h2>' + IV.list.slice().reverse().map(function (x) {
+      var r = shelf()[x.rid];
+      return '<div class="res"><div><span class="nm">' + esc(x.name) + '</span>' + (x.updated ? '<span class="tag">checked off</span>' : '<span class="tag good">added</span>') +
+        (r ? '<div class="meta">' + esc([r.loc, r.batch ? 'Batch ' + r.batch : '', r.bno ? 'Bottle #' + r.bno : '', r.proof ? r.proof + ' proof' : ''].filter(Boolean).join(' \u00b7 ')) + '</div>' : '<div class="meta">undone</div>') + '</div>' +
+        (r && !x.undone ? '<button class="ghost small" data-act="iv-undo" data-sid="' + esc(x.rid) + '">Undo</button>' : '') + '</div>';
+    }).join('');
+    h += '<p style="margin-top:1rem"><a class="btn" href="#/shelf">Done: view the Shelf</a></p>';
+  }
+  return h;
+}
+function curHtml(c) {
+  if (c.state === 'looking') return '<div class="aiload"><span class="dots"><i></i><i></i><i></i></span> ' + (c.kind === 'label' ? 'Reading the label' + (c.photos && c.photos.length > 1 ? ' from ' + c.photos.length + ' photos' : '') : 'Looking up barcode ' + esc(c.upc)) + '\u2026</div>';
+  if (c.state === 'err') return '<p>' + esc(c.msg) + '</p><div class="row"><button data-act="iv-label">Try a label photo</button><button class="ghost" data-act="iv-clear">Skip</button></div>';
+  if (c.state === 'added') return '<p><b>\u2713 ' + (c.updated ? 'Checked off' : 'Added') + ':</b> ' + esc(c.name) + '</p><div class="row"><button class="primary" data-act="iv-scan">Scan next bottle</button></div>';
+  if (c.state === 'dupe') {
+    var n = c.existing.length;
+    return '<p><b>' + esc(nameOf(c.id)) + '</b> is already on your Shelf' + (n > 1 ? ' (' + n + ' bottles)' : '') + '. Is this that bottle, or another one?</p>' +
+      '<div class="row"><button class="primary" data-act="iv-same" data-sid="' + esc(c.existing[0]) + '">That bottle</button><button data-act="iv-another">Another bottle</button></div>';
+  }
+  /* pick */
+  var h = '', L = c.label, ln = L && CS() ? CS().labelLine(L) : '';
+  if (c.kind === 'label') h += '<p style="margin:0">Read: <b>' + esc(c.title) + '</b></p>' + (ln ? '<div class="lchips">' + ln.split(' \u00b7 ').map(function (x) { return '<span class="tag">' + esc(x) + '</span>'; }).join('') + '</div>' : '');
+  else h += '<p style="margin:0">Barcode ' + esc(c.upc) + (c.title ? ': looks like <b>' + esc(c.title) + '</b>' : ' isn\'t known yet.') + '</p>';
+  if (c.kind === 'label' && L.more && c.photos.length < 3) h += '<div class="card tip"><b>Part of the label is out of view.</b> Batch and bottle numbers are often on the side.<div class="row" style="margin-top:.5rem"><button class="primary" data-act="iv-side">Add side photo</button></div></div>';
+  if (c.exact && c.exact.length === 1) h += '<p class="small" style="margin-top:.6rem"><b>Found:</b></p>' + pickRow(c.exact[0], 'Add to shelf');
+  else if (c.kind === 'label') h += '<div class="row" style="margin-top:.6rem"><button class="primary" data-act="iv-new">Add \u201c' + esc(c.title) + '\u201d</button></div>';
+  var rest = (c.cands || []).filter(function (id) { return !(c.exact && c.exact.length === 1 && c.exact[0] === id); });
+  if (rest.length) h += '<p class="small" style="margin-top:.6rem">' + (c.exact && c.exact.length === 1 ? 'Or one of these:' : 'Tap the right bottle:') + '</p>' + rest.map(function (id) { return pickRow(id, 'This one'); }).join('');
+  h += '<p class="small" style="margin-top:.6rem">Not listed? Search:</p><input id="ivq" placeholder="Type the bottle name" autocomplete="off"><div id="ivres"></div>';
+  if (c.kind !== 'label') h += '<div class="row" style="margin-top:.6rem"><button data-act="iv-label">Take a label photo instead</button></div>';
+  return h + '<p style="margin-top:.6rem"><button class="ghost small" data-act="iv-clear">Skip this bottle</button></p>';
+}
+function pickRow(id, btn) {
+  var b = A.bottle(id); if (!b) return '';
+  var x = A.shelfOf(id);
+  return '<div class="res"><div><span class="nm">' + esc(b.name) + '</span>' + (x.n ? '<span class="tag good">' + x.n + ' on shelf</span>' : '') + '<div class="meta">' + esc(A.meta(b)) + '</div></div><button data-act="iv-pick" data-b="' + esc(id) + '">' + btn + '</button></div>';
+}
+function fillIvq(q) {
+  var out = document.getElementById('ivres'), words = q.toLowerCase().split(/\s+/).filter(Boolean); if (!out) return;
+  if (!words.length) { out.innerHTML = ''; return; }
+  var seen = {}, list = [];
+  A.allBottles().forEach(function (b) { if (seen[b.id]) return; var hay = A.hayOf(b); if (words.every(function (w) { return hay.indexOf(w) >= 0; })) { seen[b.id] = 1; list.push(b); } });
+  list.sort(function (a, b) { return (a.src === 'cola') - (b.src === 'cola') || a.name.localeCompare(b.name); });
+  out.innerHTML = list.slice(0, 12).map(function (b) { return pickRow(b.id, 'This one'); }).join('') || '<p class="muted small">No matches.</p>';
+}
+/* a bottle was identified: check it off against the Shelf, or add it */
+function identified(id, L) {
+  var c = IV.cur; A.adopt(id);
+  var existing = records(shelf()).filter(function (r) { return r.e === id && r.st !== 'gone' && !IV.seen[r.id] && r.checked !== A.today(); }).map(function (r) { return r.id; });
+  c.id = id; c.L = L || null;
+  if (existing.length) { c.state = 'dupe'; c.existing = existing; return paint(); }
+  commit(null);
+}
+function commit(rid) {
+  var c = IV.cur, L = c.L, lab = fromLabel(L), r, updated = false;
+  if (rid && shelf()[rid]) {
+    r = shelf()[rid]; updated = true;
+    if (IV.loc) r.loc = IV.loc;
+    Object.keys(lab).forEach(function (k) { if (r[k] == null || r[k] === '') r[k] = lab[k]; });
+    r.checked = A.today(); A.save();
+  } else {
+    var extra = Object.assign({}, lab); if (IV.loc) extra.loc = IV.loc;
+    r = add(c.id, extra).r; r.checked = A.today(); if (Object.keys(lab).length) r.fromLabel = true; A.save();
+  }
+  IV.seen[r.id] = 1;
+  IV.list.push({ rid: r.id, name: r.name, updated: updated });
+  /* remember a barcode the household picked by hand, for everyone's next scan */
+  var sy = SY();
+  if (c.upc && c.picked && sy && sy.signedIn()) { var b = A.bottle(c.id); if (b) sy.identify({ action: 'save', upc: c.upc, bottle_id: c.id, name: b.name, brand: b.brand || '', title: c.title || '' }); }
+  IV.cur = { state: 'added', name: r.name, updated: updated };
+  paint();
+}
+async function invBarcode(code) {
+  var c = IV.cur = { kind: 'upc', upc: String(code).replace(/\D/g, ''), state: 'looking' }; paint();
+  var sy = SY();
+  if (!sy || !sy.signedIn()) { c.state = 'err'; c.msg = 'Sign in (top right) to look up barcodes.'; return paint(); }
+  var r = await sy.identify({ action: 'lookup', upc: c.upc });
+  if (IV.cur !== c) return;
+  if (r.status !== 200) { c.state = 'err'; c.msg = 'That barcode lookup failed.'; return paint(); }
+  var d = r.data || {}; if (d.upc) c.upc = d.upc;
+  await colaP(); if (IV.cur !== c) return;
+  if (d.known && A.bottle(d.known.bottle_id)) return identified(d.known.bottle_id, null);
+  c.title = (d.titles || [])[0] || (d.known && d.known.name) || '';
+  c.cands = c.title && CS() ? CS().scanCands(c.title) : [];
+  c.state = 'pick'; paint();
+}
+async function invLabel(data, opts) {
+  var prev = opts && opts.add && IV.cur && IV.cur.kind === 'label' ? IV.cur : null;
+  var photos = (prev ? prev.photos.concat([data]) : [data]).slice(0, 3);
+  var c = IV.cur = { kind: 'label', state: 'looking', photos: photos, upc: prev ? prev.upc : (IV.cur && IV.cur.kind === 'upc' ? IV.cur.upc : '') }; paint();
+  var sy = SY();
+  if (!sy || !sy.signedIn()) { c.state = 'err'; c.msg = 'Sign in (top right) to read labels.'; return paint(); }
+  var r = await sy.identify({ action: 'label', images: photos });
+  if (IV.cur !== c) return;
+  var L = r.status === 200 && r.data ? r.data.label : null;
+  if (!L) { c.state = 'err'; c.msg = r.data && r.data.error === 'limit' ? 'Today\'s limit for label reads is used up. Scan barcodes or search by name.' : 'Couldn\'t read that label. Try again closer, straight on.'; return paint(); }
+  if (!L.found) { c.state = 'err'; c.msg = 'Couldn\'t read that label. ' + (L.other || ''); return paint(); }
+  await colaP(); if (IV.cur !== c) return;
+  c.label = L; c.title = L.full_name || ((L.brand ? L.brand + ' ' : '') + L.name);
+  var m = CS().labelCands(c.title + (L.age && c.title.indexOf(L.age) < 0 ? ' ' + L.age : '') + (L.producer ? ' ' + L.producer : ''), L);
+  c.cands = m.ids; c.exact = m.exact;
+  if (m.exact.length === 1 && !(L.more && photos.length < 3) && L.confidence !== 'low') { c.picked = !!c.upc; return identified(m.exact[0], L); }
+  c.state = 'pick'; paint();
+}
+document.addEventListener('click', function (ev) {
+  var t = ev.target.closest('[data-act]'); if (!t) return;
+  var a = t.dataset.act; if (a.slice(0, 3) !== 'iv-') return;
+  if (a === 'iv-scan') scanNext('barcode');
+  else if (a === 'iv-label') scanNext('label');
+  else if (a === 'iv-side') scanNext('label', true);
+  else if (a === 'iv-clear') { IV.cur = null; paint(); }
+  else if (a === 'iv-pick') { if (IV.cur) { IV.cur.picked = true; identified(t.dataset.b, IV.cur.label || null); } }
+  else if (a === 'iv-new') { var c = IV.cur; if (c && c.label) { var id = CS().newFromLabel(c.label, c.title); identified(id, c.label); } }
+  else if (a === 'iv-same') commit(t.dataset.sid);
+  else if (a === 'iv-another') commit(null);
+  else if (a === 'iv-undo') {
+    var x = IV.list.filter(function (y) { return y.rid === t.dataset.sid; })[0], r = shelf()[t.dataset.sid]; if (!x || !r) return;
+    if (x.updated) { delete r.checked; A.toast('Un-checked (the bottle stays on the Shelf)'); }
+    else { delete shelf()[t.dataset.sid]; A.toast('Removed'); }
+    delete IV.seen[t.dataset.sid]; x.undone = true; A.save(); paint();
+  }
+});
+document.addEventListener('input', function (ev) {
+  if (ev.target.id === 'ivq') fillIvq(ev.target.value);
+  else if (ev.target.id === 'ivloc') { IV.loc = ev.target.value.trim(); try { localStorage.setItem(LKEY, IV.loc); } catch (e) {} }
+});
+
+window.CollectionShelf = { have: have, add: add, edit: editDlg, invBarcode: invBarcode, invLabel: invLabel };
 })();

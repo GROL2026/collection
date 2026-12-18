@@ -74,9 +74,9 @@ Settings), a price check and how it fits your collections.
 - **Claude's live analysis**: only for the bottle someone opens (never for search results or the registry). The browser calls the
   Supabase Edge Function `analyze` (signed-in owner/member only), which calls the Claude API with web search and logs every answer in
   `public.ai_analyses` (tokens and searches, for cost tracking). Same bottle + same profile + same price within 7 days = saved answer,
-  no new API call; the browser also keeps answers for 7 days. Daily limit per person: 25 fresh analyses.
+  no new API call; the browser also keeps answers for 7 days. Daily limit per person: `AI_DAILY_LIMIT` fresh analyses and label reads (100, set Dec 18 2026; 25 if unset).
   - Needs the secret `ANTHROPIC_API_KEY` (Supabase dashboard > Edge Functions > Secrets). Without it the site shows the built-in rating only.
-  - Optional secrets: `AI_MODEL` (default `claude-sonnet-5-5`), `AI_DAILY_LIMIT` (25), `AI_MAX_SEARCHES` (3, 0 = no web search), `AI_ALLOW_FRIENDS` (`1`).
+  - Optional secrets: `AI_MODEL` (default `claude-sonnet-5-5`), `AI_DAILY_LIMIT` (25 if unset; set to 100), `AI_MAX_SEARCHES` (3, 0 = no web search), `AI_ALLOW_FRIENDS` (`1`).
   - Usage so far (Supabase SQL editor): `select date(created_at), count(*), sum(input_tokens), sum(output_tokens), sum(searches) from ai_analyses group by 1 order by 1 desc;`
 
 ## Barcode scanning
@@ -114,5 +114,11 @@ notes, and photos of the front label and the receipt. Export shelf (CSV) is on t
 - Photos are resized in the browser to about 200 KB JPEG and stored in the private Supabase bucket `shelf-photos`
   (`<household>/<bottle>/<label|receipt>-<stamp>.jpg`); only household members can read them, owners and members can add or delete.
   Signed-in only. Deleting a record deletes its photos.
+- **Scan my collection** (#/shelf/scan): inventory mode for going through bottles you already own. Pick a location once, then scan
+  barcodes one after another; each bottle goes straight onto the Shelf (no verdict, price check or Claude analysis). An unknown barcode
+  falls back to a label photo (or a name search) and the barcode is then remembered for everyone. A bottle whose expression is already
+  on the Shelf (e.g. moved from the old Have list) is asked about once: "That bottle" checks it off and fills in location and label details,
+  "Another bottle" adds a second one. Session list with Undo. Records get `checked` (date). Label reads count toward `AI_DAILY_LIMIT`
+  (set to 100 on Dec 18 2026); barcodes don't.
 - Replacement value is for insurance; the app has no sell feature (Ohio does not allow private resale).
 - Tests: `node --test tests/*.test.js` (shelf.test.js covers the move from Have, filters, CSV and the sync keys).

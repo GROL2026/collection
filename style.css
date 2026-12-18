@@ -337,3 +337,5 @@ dialog h3{margin-bottom:.4rem;font:600 1.25rem var(--serif)}
 .f2[hidden],.shgone[hidden],.shopen[hidden]{display:none}
 .scthumbs{display:flex;flex-direction:column;gap:.3rem}
 .card.tip{border-color:var(--amber);background:color-mix(in srgb,var(--amber) 8%,var(--card));margin-top:.7rem}
+button.big{min-height:50px;font-weight:700;font-size:1.05rem;padding:.55rem 1.2rem}
+.ivcur{border-color:var(--amber)}

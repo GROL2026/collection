@@ -7,7 +7,7 @@
 'use strict';
 if (typeof document === 'undefined') return;
 var ZX_SRC = 'vendor/zxing-browser-0.2.1.min.js', FORMATS = ['upc_a', 'ean_13', 'upc_e', 'ean_8'];
-var dlg, video, stream, track, caps = {}, torchOn = false, timer, zxControls, zxReader, done = false, SIDE = false;   /* SIDE: adding a side/back photo to the label just read */
+var dlg, video, stream, track, caps = {}, torchOn = false, timer, zxControls, zxReader, done = false, SIDE = false, INV = false;   /* SIDE: adding a side/back photo to the label just read; INV: Shelf inventory mode (results go to the Shelf, no analysis) */
 var MKEY = 'collection.scan.mode', MODE = 'barcode';   /* 'barcode' (wide guide, reads by itself) or 'label' (tall guide, take a photo) */
 try { if (localStorage.getItem(MKEY) === 'label') MODE = 'label'; } catch (e) {}
 function $(s, e) { return (e || document).querySelector(s); }
@@ -146,7 +146,8 @@ function shoot(src, w, h, sx, sy) {
   done = true;
   try { if (navigator.vibrate) navigator.vibrate(40); } catch (e) {}
   close();
-  if (window.CollectionShop) window.CollectionShop.label(data, { add: SIDE });
+  if (INV && window.CollectionShelf && window.CollectionShelf.invLabel) window.CollectionShelf.invLabel(data, { add: SIDE });
+  else if (window.CollectionShop) window.CollectionShop.label(data, { add: SIDE });
 }
 function msg(t) { var m = $('#scmsg', dlg); if (m) m.textContent = t; }
 function stop() {
@@ -163,7 +164,8 @@ function found(code) {
   if (code.length === 8 && /^[01]/.test(code)) code = upcE2A(code);
   try { if (navigator.vibrate) navigator.vibrate(60); } catch (e) {}
   close();
-  if (window.CollectionShop) window.CollectionShop.lookup(code);
+  if (INV && window.CollectionShelf && window.CollectionShelf.invBarcode) window.CollectionShelf.invBarcode(code);
+  else if (window.CollectionShop) window.CollectionShop.lookup(code);
 }
 function loadZX() {
   return new Promise(function (ok, no) {
@@ -215,7 +217,8 @@ async function zxing() {
   }, 120);
 }
 async function open(opts) {
-  SIDE = !!(opts && opts.side);
+  SIDE = !!(opts && opts.side); INV = !!(opts && opts.inventory);
+  if (INV && !SIDE && opts.mode) MODE = opts.mode;
   ui(); done = false;
   if (SIDE) MODE = 'label';
   $('#sccode', dlg).value = '';

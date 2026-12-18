@@ -114,3 +114,19 @@ test('shelf records sync as household_items kind "shelf"', () => {
   SY.removeItem(V, 's:b2');
   assert.strictEqual(V.shelf.b2, undefined);
 });
+
+test('groupList: by collection (Active first, shown under each, leftovers last) and by distillery', () => {
+  const r = (id, e) => ({ id, e });
+  const list = [r('1', 'w12'), r('2', 'wsr'), r('3', 'kc12'), r('4', 'odd')];
+  const colls = [
+    { id: 'kc', name: 'Knob Creek', status: 'Watch', ids: ['kc12', 'kc21'] },
+    { id: 'wel', name: 'Weller', status: 'Active', ids: ['w12', 'wsr'] },
+    { id: 'wheat', name: 'Wheaters', status: 'Watch', ids: ['w12', 'mm'] },
+    { id: 'none', name: 'Empty', status: 'Active', ids: ['zz'] }
+  ];
+  const g = SH.groupList(list, 'coll', { colls });
+  assert.deepStrictEqual(g.map(x => [x.name, x.items.map(i => i.id).join('')]), [['Weller', '12'], ['Knob Creek', '3'], ['Wheaters', '1'], ['Not in any collection', '4']]);
+  const m = SH.groupList(list, 'maker', { makerOf: e => ({ w12: 'Buffalo Trace', wsr: 'Buffalo Trace', kc12: 'Beam' })[e] || '' });
+  assert.deepStrictEqual(m.map(x => [x.name, x.items.length]), [['Buffalo Trace', 2], ['Beam', 1], ['Producer not known', 1]]);
+  assert.strictEqual(SH.groupList(list, '', {}).length, 1);
+});

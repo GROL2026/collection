@@ -129,3 +129,10 @@ notes, and photos of the front label and the receipt. Export shelf (CSV) is on t
 who made it, proof ladder, age, style, flavors, sets in progress, doubles, gaps and store-price value. Worked out in
 the browser from the shelf plus `data/guide.json` and the Handbook collections (`insights.js`); no AI call. Tap a bar
 to see its bottles. Stoppers count toward sets but not as bottles.
+
+## Claude's reviews (saved)
+
+Every review Claude writes is kept (`public.ai_analyses`, readable by the whole household) and can be read again:
+bottle reviews (before or after buying) under "Claude's past reviews" on each bottle card; the latest whole-shelf review
+on Shelf insights ("Review my shelf", one Claude call, `analyze` function with `mode: "shelf"`); all of them at
+`#/shelf/reviews` (`reviews.js`). Label photo reads and barcode lookups stay private and are not listed.

@@ -317,7 +317,10 @@ function linkScan(id) {
   });
 }
 window.CollectionShop = { lookup: lookup, label: label, labelFor: function (id) { return ST.labelFor[id] || null; }, labelCands: labelCands, scanCands: scanCands, labelLine: labelLine,
-  newFromLabel: function (L, title) { return newFromLabel({ label: L, title: title }); } };
+  newFromLabel: function (L, title) { return newFromLabel({ label: L, title: title }); },
+  profile: function () { return P.forAI(P.get()); },
+  search: function (q) { ST.q = String(q || ''); ST.scan = null; if (location.hash === '#/bottles') A.render(); else location.hash = '#/bottles'; },
+  CALL: CALL };
 
 function viewSearch() {
   var cam = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
@@ -380,7 +383,7 @@ function aiBody(id, price, fresh) {
   var b = A.bottle(id), g = guideOf(b), cf = collFit(g && g.via ? g.id : id), d = A.detail(id), RL = A.guideInfo();
   return {
     fresh: !!fresh,
-    bottle: { name: b.name, brand: b.brand, producer: b.producer || (g && g.p), cat: b.cat || (g && g.c), proof: b.proof || (g && g.pf), age: b.age || (g && g.age), year: b.year, place: b.place,
+    bottle: { id: id, name: b.name, brand: b.brand, producer: b.producer || (g && g.p), cat: b.cat || (g && g.c), proof: b.proof || (g && g.pf), age: b.age || (g && g.age), year: b.year, place: b.place,
       labelYears: b.y1 ? b.y1 + (b.y2 && b.y2 !== b.y1 ? '-' + b.y2 : '') : '', src: b.src || (b.custom ? 'custom' : 'handbook'),
       guide: g ? { score: g.sc, take: g.tk, release: RL.rel[g.rel], availability: RL.av[g.av], msrp: g.msrp } : null },
     profile: P.forAI(P.get()),
@@ -398,7 +401,7 @@ function ask(id, fresh) {
   ST.ai[id] = { k: k, s: 'loading', t0: Date.now() }; paintAI(id);
   sync.analyze(aiBody(id, price, fresh)).then(function (r) {
     if (!ST.ai[id] || ST.ai[id].k !== k) return;
-    if (r.status === 200 && r.data && r.data.result) { aiCachePut(k, r.data); ST.ai[id] = { k: k, s: 'done', d: r.data }; }
+    if (r.status === 200 && r.data && r.data.result && r.data.result.call) { aiCachePut(k, r.data); ST.ai[id] = { k: k, s: 'done', d: r.data }; if (window.CollectionReviews) window.CollectionReviews.changed(); }
     else ST.ai[id] = { k: k, s: 'err', e: (r.data && r.data.error) || 'failed', lim: r.data && r.data.limit };
     paintAI(id);
   });
@@ -442,7 +445,7 @@ function viewBottle(id) {
   var g = guideOf(b), RL = A.guideInfo(), price = ST.price[id] || '', p = P.get(), cf = collFit(g && g.via ? g.id : id), d = A.detail(id);
   var LB = ST.labelFor[id], lpf = LB && parseFloat(LB.proof);
   var fy = P.fit(p, lpf && !b.proof ? Object.assign({}, b, { proof: lpf }) : b, g, price), a = ST.ai[id], ai = a && a.s === 'done' ? a.d.result : null, q = quick(b, g, cf, fy, price);
-  var call = ai ? ai.call : q.call, head = ai ? ai.headline : q.head, why = ai ? ai.why : q.why, s = A.mine(id), hs = A.state(id);
+  var call = ai && CALL[ai.call] ? ai.call : q.call, head = ai ? ai.headline : q.head, why = ai ? ai.why : q.why, s = A.mine(id), hs = A.state(id);
   var h = '<div data-shop class="shop sb"><div class="crumb"><a href="#/bottles">\u2190 Search</a></div><h1 class="bname">' + esc(b.name) + '</h1><div class="meta">' + esc(meta(b, g)) + '</div>';
   if (LB) h += '<div class="lchips" style="margin-top:.4rem"><span class="small muted">From your label photo:</span>' + labelLine(LB).split(' \u00b7 ').map(function (x) { return '<span class="tag">' + esc(x) + '</span>'; }).join('') + '</div>';
   /* actions */
@@ -454,6 +457,7 @@ function viewBottle(id) {
   h += '<div class="card verdict ' + CALL[call][1] + '" id="sv"><div class="vtop"><span class="vcall">' + CALL[call][0] + '</span><span class="vsrc">' + (ai ? 'Claude' : 'Quick take') + '</span></div>' +
     '<div class="vhead">' + esc(head) + '</div><p>' + esc(why) + '</p>' + (ai && ai.call !== q.call ? '<p class="small muted">Quick take said: ' + CALL[q.call][0].toLowerCase() + ' (' + esc(q.head.toLowerCase()) + ').</p>' : '') +
     '<div id="sai">' + aiHtml(id) + '</div>' + aiFresh(id) + '</div>';
+  h += '<div id="srevs" data-bid="' + esc(id) + '"></div>';   /* saved Claude reviews of this bottle (reviews.js) */
   /* price */
   h += '<div class="card"><div class="row spread"><h3>Price check</h3></div><div class="row" style="flex-wrap:nowrap;gap:.5rem"><span class="dollar">$</span><input id="sp" data-sid="' + esc(id) + '" type="number" inputmode="decimal" min="0" step="1" placeholder="Shelf price, all-in" value="' + esc(price) + '"></div>';
   var lines = [], pr = Number(price) || 0;
@@ -532,6 +536,7 @@ function paintAI(id) {
   var y = window.scrollY, app = $('#app'), ae = document.activeElement, keep = ae && ae.id === 'sp' ? { v: ae.value, s: ae.selectionStart } : null;
   if (keep) ST.price[id] = keep.v;
   app.innerHTML = viewBottle(id); window.scrollTo(0, y);
+  if (window.CollectionReviews) window.CollectionReviews.paint();
   if (keep) { var i = $('#sp'); if (i) { i.focus(); try { i.setSelectionRange(keep.s, keep.s); } catch (e) {} } }
 }
 

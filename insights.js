@@ -113,6 +113,7 @@ function compute(recs, look, sets, guideAll) {
   /* who put bottles on the shelf */
   s.by = group(on, function (x) { return x.r.by || ''; }).map(function (d) { return { name: d.name, n: d.items.length }; });
 
+  s.items = on;
   s.persona = persona(s);
   return s;
 }
@@ -178,6 +179,7 @@ function view() {
       tile(s.priced ? money(Math.round(s.retail)) : '\u2014', 'at store prices', s.priced < s.n ? s.priced + ' of ' + s.n + ' priced' : 'typical retail') +
     '</div></section>';
 
+  h += '<div id="ishrev"></div>';   /* Claude's shelf review (reviews.js) */
   /* unicorns + trophy case */
   var left = '';
   if (s.unicorns.length) left = '<div class="iuni">' + dedupe(s.unicorns).map(function (o) {

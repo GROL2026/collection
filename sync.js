@@ -158,6 +158,14 @@ window.CollectionSync = {
       var r = await sb.storage.from('shelf-photos').remove(paths); if (r.error) throw r.error;
     }
   },
+  /* saved Claude reviews (bottle and shelf) for this household, newest first. Resolves {rows} or {error}. */
+  reviews: async function () {
+    if (!S.hid) return { error: 'signin' };
+    try {
+      var r = await sb.from('ai_analyses').select('id,kind,bottle_id,bottle_name,by_name,result,sources,context,created_at').eq('household_id', S.hid).in('kind', ['bottle', 'shelf']).order('created_at', { ascending: false }).limit(300);
+      return r.error ? { error: r.error.message } : { rows: r.data || [] };
+    } catch (e) { return { error: 'offline' }; }
+  },
   /* barcode lookup / save (Edge Function "identify"). Same contract as analyze. */
   identify: function (body) { return window.CollectionSync.analyze(body, 'identify'); },
   /* live Claude analysis (Edge Function "analyze"). Resolves {status, data}; never rejects. */

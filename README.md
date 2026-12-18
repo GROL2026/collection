@@ -11,6 +11,7 @@ Bourbon wishlist and collection planner. Static site, zero cost, no build step.
 - `profile.js` - "My collector profile" (Settings) and the "For you" score
 - `data/guide.json` - the built-in guide: ~380 expressions with built-in collectability ratings (built by `tools/build_guide.py` from `tools/guide_src.py`)
 - `supabase/functions/analyze` - Edge Function that asks Claude about one bottle (see below)
+- `shelf.js` - the Shelf tab (#/shelf): one record per physical bottle, photos of the label and receipt (see below)
 - `sync.js` - optional sign-in and household sync (Supabase). `vendor/` holds the pinned supabase-js build
 - `data/bottles.json` - the bottle catalog (Step 2 will grow this)
 - `data/collections.json` - starter collections from The Bourbon Collector's Handbook 2026
@@ -88,7 +89,30 @@ The first bottle tapped after a new scan is saved to `upc_map` for everyone (own
 The card then says "Opened from barcode ... Wrong bottle?" so a bad link can be corrected.
 
 ### Label photos
-"Photo of label" in the scanner (or a camera photo when live video is blocked) sends a JPEG of at most 1600 px to `identify`
-(action `label`). Claude reads brand, expression, proof, age, batch, year, barrel and store pick; the app matches the name to
-bottles, and the details travel to the chosen bottle's card and into `analyze` (`context.label`). Logged in `ai_analyses`
-as `label:<uuid>`, counts toward the daily limit, never cached (every photo is different). Photos are not stored.
+"Photo of label" in the scanner (or a camera photo when live video is blocked) sends a JPEG of at most 2000 px to `identify`
+(action `label`, `images`: up to 3 photos of one bottle). Claude reads them together: brand, producer and town, expression, proof, age,
+batch, bottle number, year, barrel and store pick, plus `more` when part of the label is out of view. Labels often wrap around the
+bottle, so the app asks for a side photo when `more` is set, and **+ Add another photo** is always there (up to 3, one daily-limit use per read).
+Matching only offers bottles from the brand or producer on the label (other distilleries' bottles that share a word are dropped), and the
+label's town and state pick between same-name registry entries. One exact match (brand and expression) opens directly; otherwise
+**Add "<name>"** creates the bottle from what was read, with the same-brand bottles listed below it. What was read travels to the bottle
+card, to Claude's analysis, and onto a new Shelf record (batch, bottle number, proof, barrel, store pick, size).
+Logged in `ai_analyses` as `label:<uuid>`, never cached (every photo is different). Photos are not stored.
+
+## Shelf (physical bottles)
+
+The Shelf tab holds one record per physical bottle, shared by the household: status (sealed, open, left the shelf),
+fill level and opened date, location, store pick, barrel, batch, laser code, proof and size, date acquired, where it came from,
+all-in cost, replacement value (with an as-of date), a reason when it leaves the shelf (Finished, Gifted, Broken, Lost, Other),
+notes, and photos of the front label and the receipt. Export shelf (CSV) is on the tab.
+
+- Records live in `U.shelf` and sync as `household_items` rows of kind `shelf` (migration `supabase/2026-12-18_shelf_items_and_photos.sql`).
+- **Have now means "on the shelf".** The first time a browser opens this version it moves the household's old Have marks onto the
+  shelf, one bottle each, carrying date, cost, source, location and condition (`migrate` in shelf.js; ids `m-<bottle>`, so two browsers
+  doing it at once make the same records). `U.shelf._on` marks the switch and lists what was moved, so a bottle later finished or
+  deleted is never re-created. Tapping Have adds a bottle (and takes it off your Want list); tapping it again opens the shelf for it.
+- Photos are resized in the browser to about 200 KB JPEG and stored in the private Supabase bucket `shelf-photos`
+  (`<household>/<bottle>/<label|receipt>-<stamp>.jpg`); only household members can read them, owners and members can add or delete.
+  Signed-in only. Deleting a record deletes its photos.
+- Replacement value is for insurance; the app has no sell feature (Ohio does not allow private resale).
+- Tests: `node --test tests/*.test.js` (shelf.test.js covers the move from Have, filters, CSV and the sync keys).

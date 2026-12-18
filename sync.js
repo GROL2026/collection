@@ -52,9 +52,10 @@ function planReadOnly(local, cloud, keep) {
 }
 /* ---- shared items: one cloud row each (household_items: kind, item_id, data). Keys here are 'b:<id>' (custom bottle),
    'cc:<id>' (custom collection), 'x:<collId>' (a collection's extra bottles), 'e:<collId>' (a Handbook collection's edits),
-   'budget'. Collection status/notes keep their own table and the key 'c:<id>'. ---- */
-var KIND = { b: 'bottle', cc: 'coll', x: 'extra', e: 'edit' };
-var PREFIX = { bottle: 'b', coll: 'cc', extra: 'x', edit: 'e' };
+   'budget', 's:<id>' (one physical bottle on the shelf; 's:_on' marks that the household switched to the shelf).
+   Collection status/notes keep their own table and the key 'c:<id>'. ---- */
+var KIND = { b: 'bottle', cc: 'coll', x: 'extra', e: 'edit', s: 'shelf' };
+var PREFIX = { bottle: 'b', coll: 'cc', extra: 'x', edit: 'e', shelf: 's' };
 function keyParts(k) {
   if (k === 'budget') return { kind: 'budget', id: 'budget' };
   var i = k.indexOf(':'); return { kind: KIND[k.slice(0, i)], id: k.slice(i + 1) };
@@ -69,6 +70,7 @@ function sharedItems(U, hadBudget) {
   (U.customColls || []).forEach(function (c) { if (c && c.id) o['cc:' + c.id] = c; });
   Object.keys(U.extra || {}).forEach(function (c) { if ((U.extra[c] || []).length) o['x:' + c] = { v: U.extra[c] }; });
   Object.keys(U.cedits || {}).forEach(function (c) { if (nonEmpty(U.cedits[c])) o['e:' + c] = { v: U.cedits[c] }; });
+  Object.keys(U.shelf || {}).forEach(function (id) { if (U.shelf[id] && typeof U.shelf[id] === 'object') o['s:' + id] = U.shelf[id]; });
   if (Number(U.budget) || hadBudget) o.budget = { v: Number(U.budget) || 0 };
   return o;
 }
@@ -83,6 +85,7 @@ function applyItem(U, key, data) {
   else if (p.kind === 'coll') U.customColls = putById(U.customColls, data);
   else if (p.kind === 'extra') { U.extra = U.extra || {}; U.extra[p.id] = data.v; }
   else if (p.kind === 'edit') { U.cedits = U.cedits || {}; U.cedits[p.id] = data.v; }
+  else if (p.kind === 'shelf') { U.shelf = Object.assign({}, U.shelf); U.shelf[p.id] = data; }
   else if (p.kind === 'budget') U.budget = Number(data.v) || 0;
 }
 function removeItem(U, key) {
@@ -91,6 +94,7 @@ function removeItem(U, key) {
   else if (p.kind === 'coll') U.customColls = (U.customColls || []).filter(function (c) { return c.id !== p.id; });
   else if (p.kind === 'extra') { if (U.extra) delete U.extra[p.id]; }
   else if (p.kind === 'edit') { if (U.cedits) delete U.cedits[p.id]; }
+  else if (p.kind === 'shelf') { if (U.shelf) delete U.shelf[p.id]; }
   else if (p.kind === 'budget') U.budget = 0;
 }
 var STATUSES = ['Active', 'Watch', 'Paused', 'Complete', 'Archive'];
@@ -112,7 +116,7 @@ if (!window.supabase || !A) return;
 var sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, flowType: 'pkce' } });
 var S = { session: null, hid: null, myName: '', role: '', members: [], peerRows: [], state: 'out', err: '', last: null, invite: '', note: '', view: '', email: '', recover: false };
 var MAXDEL = 25; /* most deletes one sync may send or accept in either direction */
-var busy = false, again = false, chan = null, tSave = null, tKick = null;
+var busy = false, again = false, chan = null, tSave = null, tKick = null, PH = {};
 
 function $(s) { return document.querySelector(s); }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -130,6 +134,30 @@ window.CollectionSync = {
     });
   },
   signedIn: function () { return !!S.hid; },
+  myName: function () { return S.myName || ''; },
+  /* shelf photos: private bucket shelf-photos, path <household>/<bottle>/<kind>-<stamp>.jpg (owner/member only) */
+  photos: {
+    can: function () { return !!S.hid && S.role !== 'friend'; },
+    signedIn: function () { return !!S.hid; },
+    upload: async function (bottleId, kind, blob) {
+      if (!S.hid) throw new Error('Sign in to add photos.');
+      var path = S.hid + '/' + String(bottleId).replace(/[^\w-]/g, '_') + '/' + kind + '-' + Date.now().toString(36) + '.jpg';
+      var r = await sb.storage.from('shelf-photos').upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+      if (r.error) throw r.error;
+      return path;
+    },
+    url: async function (path) {
+      var c = PH[path]; if (c && c.t > Date.now()) return c.u;
+      var r = await sb.storage.from('shelf-photos').createSignedUrl(path, 3600);
+      if (r.error) throw r.error;
+      PH[path] = { u: r.data.signedUrl, t: Date.now() + 3300 * 1000 };
+      return r.data.signedUrl;
+    },
+    remove: async function (paths) {
+      paths = (paths || []).filter(Boolean); if (!paths.length || !S.hid) return;
+      var r = await sb.storage.from('shelf-photos').remove(paths); if (r.error) throw r.error;
+    }
+  },
   /* barcode lookup / save (Edge Function "identify"). Same contract as analyze. */
   identify: function (body) { return window.CollectionSync.analyze(body, 'identify'); },
   /* live Claude analysis (Edge Function "analyze"). Resolves {status, data}; never rejects. */

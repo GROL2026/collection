@@ -270,6 +270,7 @@ dialog h3{margin-bottom:.4rem;font:600 1.25rem var(--serif)}
   nav a.on{background:transparent;box-shadow:none;color:var(--amber);font-weight:700}
   nav a[data-nav=dash]{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 3h8v8H3zM13 3h8v5h-8zM13 11h8v10h-8zM3 14h8v7H3z'/%3E%3C/svg%3E")}
   nav a[data-nav=bottles]{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='M15.5 15.5L21 21'/%3E%3C/svg%3E")}
+  nav a[data-nav=shelf]{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 3h3v2l-1 1.5V13H4V6.5L3 5V3zM10.5 3h3v2l-1 1.5V13h-3V6.5l-1-1.5V3zM16 3h3v2l-1 1.5V13h-3V6.5L14 5V3zM2 15h20v2H2zM2 19h20v2H2z'/%3E%3C/svg%3E")}
   nav a[data-nav=wishlist]{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2.8l2.8 6 6.4.8-4.7 4.4 1.2 6.4L12 17.3 6.3 20.4l1.2-6.4L2.8 9.6l6.4-.8z'/%3E%3C/svg%3E")}
   nav a[data-nav=catalog]{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M8 6h13M8 12h13M8 18h13'/%3E%3Ccircle cx='3.8' cy='6' r='1' fill='black'/%3E%3Ccircle cx='3.8' cy='12' r='1' fill='black'/%3E%3Ccircle cx='3.8' cy='18' r='1' fill='black'/%3E%3C/svg%3E")}
   nav a[data-nav=settings]{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M3 7h9M18 7h3M3 17h3M12 17h9'/%3E%3Ccircle cx='15' cy='7' r='2.6'/%3E%3Ccircle cx='9' cy='17' r='2.6'/%3E%3C/svg%3E")}
@@ -322,3 +323,17 @@ dialog h3{margin-bottom:.4rem;font:600 1.25rem var(--serif)}
 @keyframes sheet{from{transform:translateY(40px);opacity:.4}to{transform:none;opacity:1}}
 @media (max-width:360px){nav a{font-size:.62rem}.stat{font-size:1.5rem}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* Shelf (shelf.js) */
+.shrow{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.7rem .9rem;margin:.4rem 0;box-shadow:var(--lift);color:var(--text);font:inherit;cursor:pointer}
+.shrow:hover{border-color:var(--amber)}
+.shrow .nm{font-weight:600}
+.shfill{height:6px;border-radius:999px;background:var(--card2);border:1px solid var(--line);margin-top:.45rem;overflow:hidden;max-width:220px}
+.shfill i{display:block;height:100%;background:var(--amber)}
+.shphs{display:grid;grid-template-columns:1fr 1fr;gap:.7rem}
+.shph{border:1px dashed var(--line);border-radius:10px;padding:.55rem;display:flex;flex-direction:column;gap:.4rem;align-items:flex-start}
+.shph img{max-width:100%;max-height:180px;border-radius:8px;display:block;background:var(--card2)}
+@media (max-width:560px){.shphs{grid-template-columns:1fr}}
+.f2[hidden],.shgone[hidden],.shopen[hidden]{display:none}
+.scthumbs{display:flex;flex-direction:column;gap:.3rem}
+.card.tip{border-color:var(--amber);background:color-mix(in srgb,var(--amber) 8%,var(--card));margin-top:.7rem}

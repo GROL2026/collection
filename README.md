@@ -6,6 +6,8 @@ Bourbon wishlist and collection planner. Static site, zero cost, no build step.
 - `shop.js` - the Bottles tab (#/bottles; old #/shop, #/buy and #/catalog links redirect): search-as-you-type, the browse list
   (app.js `browseHtml`, formerly the Catalog tab), bottle card, Claude's live analysis
 - `search.js` - forgiving predictive search (typos, nicknames, shorthand); pure functions, tested in `tests/shop.test.js`
+- `scan.js` - barcode scanner (camera; native BarcodeDetector, else `vendor/zxing-browser-0.2.1.min.js`, MIT/Apache-2.0, loaded on first use)
+- `supabase/functions/identify` - barcode lookup: confirmed codes (`upc_map`), then UPCitemdb / Open Food Facts, then Claude with web search
 - `profile.js` - "My collector profile" (Settings) and the "For you" score
 - `data/guide.json` - the built-in guide: ~380 expressions with built-in collectability ratings (built by `tools/build_guide.py` from `tools/guide_src.py`)
 - `supabase/functions/analyze` - Edge Function that asks Claude about one bottle (see below)
@@ -75,3 +77,12 @@ Settings), a price check and how it fits your collections.
   - Needs the secret `ANTHROPIC_API_KEY` (Supabase dashboard > Edge Functions > Secrets). Without it the site shows the built-in rating only.
   - Optional secrets: `AI_MODEL` (default `claude-sonnet-5-5`), `AI_DAILY_LIMIT` (25), `AI_MAX_SEARCHES` (3, 0 = no web search), `AI_ALLOW_FRIENDS` (`1`).
   - Usage so far (Supabase SQL editor): `select date(created_at), count(*), sum(input_tokens), sum(output_tokens), sum(searches) from ai_analyses group by 1 order by 1 desc;`
+
+## Barcode scanning
+
+The scan button in the Bottles search box reads a UPC/EAN with the camera (or a typed number) and calls the `identify` Edge Function:
+1. `public.upc_map` - barcodes someone already confirmed -> the bottle opens straight away (free).
+2. UPCitemdb (free trial API, about 100 lookups a day) and Open Food Facts -> a product title, matched to bottles with `matchTitle` in search.js.
+3. Only if both know nothing: Claude with web search (cached 30 days in `ai_analyses` as `upc:<code>`, counts toward the daily limit).
+The first bottle tapped after a new scan is saved to `upc_map` for everyone (owners and members; friends can scan but not save).
+The card then says "Opened from barcode ... Wrong bottle?" so a bad link can be corrected.

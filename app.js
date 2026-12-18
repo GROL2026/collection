@@ -62,7 +62,7 @@ function adopt(id) {
   rebuild(); save(); return true;
 }
 
-function blankU() { return { v: 1, bottles: {}, colls: {}, customBottles: [], customColls: [], extra: {}, budget: 0, cedits: {} }; }
+function blankU() { return { v: 1, bottles: {}, colls: {}, customBottles: [], customColls: [], extra: {}, budget: 0, cedits: {}, shelf: {} }; }
 /* Registry bottles used to have ids made from their name ('c-old-forester-...'); they now have stable ids (ids.js).
    Any adopted registry bottle still on an old id is moved to its stable id, everywhere it is referenced. */
 function stableIds(o) { try { return window.CollectionIds ? window.CollectionIds.migrateColaIds(o) : o; } catch (e) { return o; } }
@@ -77,7 +77,7 @@ function loadU() {
   } catch (e) {}
   return blankU();
 }
-function save() { try { localStorage.setItem(KEY, JSON.stringify(U)); } catch (e) { toast('Could not save - browser storage is blocked.'); } try { window.dispatchEvent(new Event('collection:saved')); } catch (e) {} }
+function save() { SHV++; try { localStorage.setItem(KEY, JSON.stringify(U)); } catch (e) { toast('Could not save - browser storage is blocked.'); } try { window.dispatchEvent(new Event('collection:saved')); } catch (e) {} }
 
 /* Handbook collections are a starting point: U.cedits[id] holds the household's edits on top of them
    (text fields, goals, removed bottles, per-bottle scope/role, hidden). Custom collections are edited in place. */
@@ -117,9 +117,26 @@ function peerOwn() {
   return PO;
 }
 function ownersOf(id) { return peerOwn()[id] || []; }
-function hasIt(id) { return bs(id) === 'own' || ownersOf(id).length > 0; }
-function ds(id) { return hasIt(id) ? 'own' : bs(id); }
-function ownerNote(id) { var o = ownersOf(id); return o.length ? '<div class="meta">' + (bs(id) === 'own' ? 'Also owned by ' : 'Owned by ') + esc(o.join(' and ')) + '</div>' : ''; }
+/* Shelf (Phase 1): once the household has switched to the shelf (U.shelf._on), "Have" means at least one physical bottle
+   of that expression is on the shelf (shelf.js). Before that, the old per-person Have flags still count. */
+var SHV = 0, SHXV = -1, SHX = {};
+function shelfOn() { return !!(U.shelf && U.shelf._on); }
+function shx() {
+  if (SHXV === SHV) return SHX;
+  SHX = {}; SHXV = SHV;
+  Object.keys(U.shelf || {}).forEach(function (k) {
+    var r = U.shelf[k]; if (k.charAt(0) === '_' || !r || !r.e || r.st === 'gone') return;
+    var o = SHX[r.e] || (SHX[r.e] = { n: 0, open: 0 }); o.n++; if (r.st === 'open') o.open++;
+  });
+  return SHX;
+}
+function shelfOf(id) { return shx()[id] || { n: 0, open: 0 }; }
+function hasIt(id) { return shelfOn() ? shelfOf(id).n > 0 : (bs(id) === 'own' || ownersOf(id).length > 0); }
+function ds(id) { return hasIt(id) ? 'own' : (bs(id) === 'want' ? 'want' : shelfOn() ? '' : bs(id)); }
+function ownerNote(id) {
+  if (shelfOn()) { var x = shelfOf(id); return x.n ? '<div class="meta"><a href="#/shelf/e/' + esc(encodeURIComponent(id)) + '">On shelf: ' + x.n + (x.open ? ' (' + x.open + ' open)' : '') + '</a></div>' : ''; }
+  var o = ownersOf(id); return o.length ? '<div class="meta">' + (bs(id) === 'own' ? 'Also owned by ' : 'Owned by ') + esc(o.join(' and ')) + '</div>' : '';
+}
 function cstatus(c) { return (U.colls[c.id] && U.colls[c.id].status) || c.status || 'Watch'; }
 function goalsOf(c) {
   var its = items(c);
@@ -204,11 +221,16 @@ function viewDash() {
   var colls = allColls();
   var act = colls.filter(function (c) { return cstatus(c) === 'Active'; });
   var ownN = 0, wantN = 0, seen = {};
-  Object.keys(U.bottles).forEach(function (k) { var s = U.bottles[k].s; if (s === 'own') { ownN++; seen[k] = 1; } else if (s === 'want' && !hasIt(k)) wantN++; });
-  Object.keys(peerOwn()).forEach(function (k) { if (!seen[k]) ownN++; });
   var shared = Object.keys(peerOwn()).length > 0 || (window.CollectionSync && window.CollectionSync.peers && window.CollectionSync.peers().length > 0);
+  if (shelfOn()) {
+    Object.keys(shx()).forEach(function (k) { ownN += SHX[k].n; });
+    Object.keys(U.bottles).forEach(function (k) { if (U.bottles[k].s === 'want' && !hasIt(k)) wantN++; });
+  } else {
+    Object.keys(U.bottles).forEach(function (k) { var s = U.bottles[k].s; if (s === 'own') { ownN++; seen[k] = 1; } else if (s === 'want' && !hasIt(k)) wantN++; });
+    Object.keys(peerOwn()).forEach(function (k) { if (!seen[k]) ownN++; });
+  }
   var h = '<h1>Dashboard</h1><div class="stats">' +
-    '<div class="card stat">' + ownN + '<small>' + (shared ? 'bottles owned (household)' : 'bottles owned') + '</small></div><div class="card stat">' + wantN + '<small>on wishlist</small></div>' +
+    '<a class="card stat" href="' + (shelfOn() ? '#/shelf' : '#/') + '" style="text-decoration:none">' + ownN + '<small>' + (shelfOn() ? 'bottles on the shelf' : shared ? 'bottles owned (household)' : 'bottles owned') + '</small></a><div class="card stat">' + wantN + '<small>on wishlist</small></div>' +
     '<div class="card stat">' + act.length + '<small>active collections</small></div><div class="card stat">' + colls.length + '<small>collections</small></div></div>';
   if (act.length > 5) h += '<p class="tag warn" style="margin:.4rem 0">You have ' + act.length + ' active collections. The handbook suggests no more than three to five funded at once.</p>';
   if (U.budget > 0) {
@@ -258,7 +280,7 @@ function itemRow(i, c) {
   var s = ds(i.bid), d = U.bottles[i.bid] || {};
   var extra = '';
   if (s === 'want' && (d.max || d.pri)) extra = '<div class="meta">' + (d.pri ? 'Priority ' + ['', 'High', 'Medium', 'Low'][d.pri] : '') + (d.max ? ' · max all-in ' + money(d.max) : '') + '</div>';
-  if (s === 'own' && (d.cost || d.date || d.loc)) extra = '<div class="meta">' + [d.date, d.cost ? 'paid ' + money(d.cost) : '', d.loc].filter(Boolean).map(esc).join(' · ') + '</div>';
+  if (s === 'own' && !shelfOn() && (d.cost || d.date || d.loc)) extra = '<div class="meta">' + [d.date, d.cost ? 'paid ' + money(d.cost) : '', d.loc].filter(Boolean).map(esc).join(' · ') + '</div>';
   extra += ownerNote(i.bid);
   var note = [i.note, b.note].filter(Boolean)[0];
   return '<div class="item ' + s + '">' + '<div class="tgs"><button class="tg own' + (s === 'own' ? ' on' : '') + '" data-act="own" data-b="' + esc(i.bid) + '">Have</button><button class="tg want' + (s === 'want' ? ' on' : '') + '" data-act="want" data-b="' + esc(i.bid) + '">Want</button></div>' +
@@ -479,14 +501,19 @@ function bottleDlg(id) {
     (b.custom ? '<h3 style="margin-top:1rem">Bottle facts</h3><p class="muted small">Shared with your household. The label registry only records that a label exists, so fill these in as you learn them.</p>' +
       '<div class="f2"><div><label>Proof</label><input name="proof" type="number" step="0.1" min="0" value="' + esc(b.proof || '') + '"></div><div><label>Age statement</label><input name="age" placeholder="e.g. 12 Year" value="' + esc(b.age || '') + '"></div>' +
       '<div><label>Year / vintage</label><input name="year" type="number" value="' + esc(b.year || '') + '"></div><div><label>Producer / distillery</label><input name="producer" value="' + esc(b.producer || '') + '"></div></div><h3 style="margin-top:1rem">Your status</h3>' : '') +
-    '<label>Status</label><select name="s"><option value="">Not tracked</option><option value="want"' + (d.s === 'want' ? ' selected' : '') + '>Want</option><option value="own"' + (d.s === 'own' ? ' selected' : '') + '>Have</option></select>' +
+    '<label>Status</label><select name="s"><option value="">Not tracked</option><option value="want"' + (d.s === 'want' ? ' selected' : '') + '>Want</option>' + (shelfOn() ? '' : '<option value="own"' + (d.s === 'own' ? ' selected' : '') + '>Have</option>') + '</select>' +
     '<div class="f2"><div><label>Priority</label><select name="pri">' + [[1, 'High'], [2, 'Medium'], [3, 'Low']].map(function (x) { return '<option value="' + x[0] + '"' + ((d.pri || 2) === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></div>' +
     '<div><label>Max all-in price (bottle + tax + shipping + fees)</label><input name="max" type="number" min="0" step="1" value="' + esc(d.max || '') + '"></div></div>' +
     '<label>Notes (store pick, batch code, proof, label details)</label><textarea name="notes">' + esc(d.notes || '') + '</textarea>' +
-    '<h3 style="margin-top:1rem">If you own it</h3><div class="f2"><div><label>Date acquired</label><input name="date" type="date" value="' + esc(d.date || '') + '"></div><div><label>All-in cost</label><input name="cost" type="number" min="0" step="0.01" value="' + esc(d.cost || '') + '"></div>' +
+    (shelfOn() ? shelfBlock(id) : '<h3 style="margin-top:1rem">If you own it</h3><div class="f2"><div><label>Date acquired</label><input name="date" type="date" value="' + esc(d.date || '') + '"></div><div><label>All-in cost</label><input name="cost" type="number" min="0" step="0.01" value="' + esc(d.cost || '') + '"></div>' +
     '<div><label>Source / receipt</label><input name="src" value="' + esc(d.src || '') + '"></div><div><label>Location (shelf code)</label><input name="loc" value="' + esc(d.loc || '') + '"></div></div>' +
-    '<label>Condition / packaging</label><input name="cond" value="' + esc(d.cond || '') + '" placeholder="Sealed, fill level, box, tube, certificate">' +
+    '<label>Condition / packaging</label><input name="cond" value="' + esc(d.cond || '') + '" placeholder="Sealed, fill level, box, tube, certificate">') +
     '<div class="dlgbtns"><button type="button" data-act="close">Cancel</button><button class="primary" type="submit">Save</button></div></form>');
+}
+function shelfBlock(id) {
+  var x = shelfOf(id);
+  return '<h3 style="margin-top:1rem">On your shelf</h3><p class="small">' + (x.n ? x.n + ' bottle' + (x.n > 1 ? 's' : '') + (x.open ? ' (' + x.open + ' open)' : '') + '. <a href="#/shelf/e/' + esc(encodeURIComponent(id)) + '" data-act="close">Open the shelf</a>' : 'None yet.') + '</p>' +
+    '<button type="button" data-act="sh-add" data-b="' + esc(id) + '">+ Add a bottle to the shelf</button>';
 }
 function addToCollDlg(id) {
   var b = BM.get(id);
@@ -598,6 +625,7 @@ document.addEventListener('click', function (e) {
   var t = e.target.closest('[data-act]'); if (!t) return;
   var a = t.dataset.act, b = t.dataset.b, c = t.dataset.c;
   if (b && !BM.has(b)) adopt(b);
+  if (a === 'own' && shelfOn()) { if (window.CollectionShelf) window.CollectionShelf.have(b); return; }
   if (a === 'own' && bs(b) !== 'own' && ownersOf(b).length) { toast(ownersOf(b).join(' and ') + ' already has this bottle. It counts for you both.'); return; }
   if (a === 'own' || a === 'want') { toggle(b, a); render(); return; }
   if (a === 'flt') { F[t.dataset.k] = t.dataset.v; var y = window.scrollY; render(); window.scrollTo(0, y); return; }
@@ -643,7 +671,8 @@ document.addEventListener('submit', function (e) {
       cu.producer = pr || cu.brand || cu.producer;
       rebuild();
     }
-    o.s = fval(f, 's'); o.pri = Number(fval(f, 'pri')) || 2; o.max = fval(f, 'max'); o.notes = fval(f, 'notes'); o.date = fval(f, 'date'); o.cost = fval(f, 'cost'); o.src = fval(f, 'src'); o.loc = fval(f, 'loc'); o.cond = fval(f, 'cond');
+    o.s = fval(f, 's'); o.pri = Number(fval(f, 'pri')) || 2; o.max = fval(f, 'max'); o.notes = fval(f, 'notes');
+    ['date', 'cost', 'src', 'loc', 'cond'].forEach(function (n) { if (f.elements[n]) o[n] = fval(f, n); });
     save(); closeDlg(); render(); toast('Saved');
   } else if (k === 'addcoll') {
     var ok = addExtra(fval(f, 'c'), f.dataset.b, fval(f, 'scope'), fval(f, 'role'));
@@ -738,6 +767,15 @@ window.CollectionApp = {
   mine: function (id) { return bs(id); },
   ownersOf: function (id) { return ownersOf(id); },
   detail: function (id) { return U.bottles[id] || {}; },
+  shelfOn: function () { return shelfOn(); },
+  shelfOf: function (id) { return shelfOf(id); },
+  setMine: function (id, s) { var o = U.bottles[id] || (U.bottles[id] = {}); o.s = s; },
+  adopt: function (id) { return BM.has(id) || adopt(id); },
+  hayOf: function (b) { return hayOf(b); },
+  setNav: function (n) { setNav(n); },
+  dialog: function (html) { openDlg(html); },
+  closeDialog: function () { closeDlg(); },
+  today: today,
   inColls: function (id) { var s = INC.get(id); return s ? Array.from(s).map(function (x) { return CM.get(x); }).filter(Boolean) : []; },
   view: function (name, fn) { VIEWS[name] = fn; },
   after: function (fn) { AFTER.push(fn); },
@@ -753,6 +791,7 @@ window.CollectionApp = {
   colaReady: colaReady,
   meta: bmeta,
   replace: function (o) {
+    SHV++;
     U = stableIds(Object.assign(blankU(), o));
     try { localStorage.setItem(KEY, JSON.stringify(U)); } catch (e) {}
     rebuild();

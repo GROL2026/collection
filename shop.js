@@ -363,7 +363,8 @@ function viewBottle(id) {
   var h = '<div data-shop class="shop sb"><div class="crumb"><a href="#/bottles">\u2190 Search</a></div><h1 class="bname">' + esc(b.name) + '</h1><div class="meta">' + esc(meta(b, g)) + '</div>';
   if (LB) h += '<div class="lchips" style="margin-top:.4rem"><span class="small muted">From your label photo:</span>' + labelLine(LB).split(' \u00b7 ').map(function (x) { return '<span class="tag">' + esc(x) + '</span>'; }).join('') + '</div>';
   /* actions */
-  h += '<div class="sact"><button class="tg own big' + (hs === 'own' ? ' on' : '') + '" data-act="own" data-b="' + esc(id) + '">' + (hs === 'own' ? '\u2713 Have it' : 'Have it') + '</button>' +
+  var shx = A.shelfOn() ? A.shelfOf(id) : null;
+  h += '<div class="sact"><button class="tg own big' + (hs === 'own' ? ' on' : '') + '" data-act="own" data-b="' + esc(id) + '">' + (shx ? (shx.n ? '\u2713 On shelf (' + shx.n + ')' : 'Add to shelf') : hs === 'own' ? '\u2713 Have it' : 'Have it') + '</button>' +
     '<button class="tg want big' + (s === 'want' ? ' on' : '') + '" data-act="want" data-b="' + esc(id) + '">' + (s === 'want' ? '\u2605 Wanted' : 'Want it') + '</button>' +
     '<button class="big" data-act="add-to-coll" data-b="' + esc(id) + '">+ Collection</button></div>';
   /* bottom line */

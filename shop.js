@@ -196,9 +196,10 @@ function aiHtml(id) {
 function aiFresh(id) {
   var a = ST.ai[id]; if (!a || a.s !== 'done') return '';
   var d = a.d, when = d.created_at ? new Date(d.created_at) : null, price = ST.price[id] || '';
-  var stale = a.k !== aiKey(id, price);
+  var stale = a.k !== aiKey(id, price), why = '';
+  if (stale) why = a.k.split('|')[1] !== String(Number(price) || '') ? 'with ' + (price ? money(price) : 'no price') : 'with your updated profile';
   return '<div class="aimeta small muted">Claude' + (d.fromCache ? ' (saved answer' : ' (live') + (when ? ', ' + when.toLocaleDateString() : '') + ')' +
-    ' \u00b7 <button type="button" class="linkbtn" data-sask="' + esc(id) + '" data-sfresh="1">' + (stale ? 'Ask again with ' + (price ? money(price) : 'no price') : 'Refresh') + '</button></div>';
+    ' \u00b7 <button type="button" class="linkbtn" data-sask="' + esc(id) + '" data-sfresh="1">' + (stale ? 'Ask again ' + why : 'Refresh') + '</button></div>';
 }
 
 /* ---------- bottle view ---------- */

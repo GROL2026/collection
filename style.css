@@ -189,6 +189,11 @@ table.t td,table.t th{padding:.35rem .4rem;border-bottom:1px solid var(--line);t
 .scmodes{display:inline-flex;background:rgba(255,255,255,.15);border-radius:999px;padding:3px}
 .scmodes button{min-height:40px!important;padding:.35rem 1rem;border:0;border-radius:999px;background:transparent;color:#fff;font-weight:600}
 .scmodes button[aria-selected=true]{background:#fff;color:#111}
+#scanner:not(.lab) .scframe{left:10%;right:10%;top:22%;height:46%}
+.scsnap{background:none;border:0;color:#fff;text-decoration:underline;font-size:.9rem;min-height:36px!important;opacity:.9}
+#scanner.lab .scsnap{display:none}
+.sctorch{position:absolute;right:1rem;top:-3.6rem;min-height:44px!important;border-radius:999px;background:rgba(0,0,0,.45);color:#fff;border:1px solid rgba(255,255,255,.6);padding:.3rem 1rem}
+.sctorch[aria-pressed=true]{background:#e8a838;color:#1a1208;border-color:#e8a838}
 .scmsg{position:absolute;left:0;right:0;top:calc(4rem + env(safe-area-inset-top,0px));text-align:center;font-weight:600;padding:0 1rem;text-shadow:0 1px 4px #000}
 #scanner.lab .scframe{top:calc(7rem + env(safe-area-inset-top,0px));bottom:calc(6.5rem + env(safe-area-inset-bottom,0px));height:auto;left:14%;right:14%}
 #scanner.lab .scframe i,#scanner.nocam .scframe{display:none}

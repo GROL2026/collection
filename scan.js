@@ -7,7 +7,7 @@
 'use strict';
 if (typeof document === 'undefined') return;
 var ZX_SRC = 'vendor/zxing-browser-0.2.1.min.js', FORMATS = ['upc_a', 'ean_13', 'upc_e', 'ean_8'];
-var dlg, video, stream, timer, zxControls, done = false;
+var dlg, video, stream, track, caps = {}, torchOn = false, timer, zxControls, zxReader, done = false;
 var MKEY = 'collection.scan.mode', MODE = 'barcode';   /* 'barcode' (wide guide, reads by itself) or 'label' (tall guide, take a photo) */
 try { if (localStorage.getItem(MKEY) === 'label') MODE = 'label'; } catch (e) {}
 function $(s, e) { return (e || document).querySelector(s); }
@@ -36,19 +36,30 @@ function ui() {
   dlg.innerHTML = '<div class="scwrap"><video playsinline muted autoplay></video><div class="scframe"><i></i></div>' +
     '<div class="sctop"><div class="scmodes" role="tablist"><button type="button" role="tab" data-scmode="barcode">Barcode</button><button type="button" role="tab" data-scmode="label">Front label</button></div>' +
     '<button type="button" class="scclose" data-scx="1" aria-label="Close">\u00d7</button></div><div class="scmsg" id="scmsg"></div>' +
-    '<div class="scbot"><button type="button" class="scshot" data-scshot="1">Take photo</button><input type="file" id="scfile" accept="image/*" capture="environment" hidden>' +
+    '<div class="scbot"><button type="button" class="sctorch" data-sctorch="1" hidden>Light</button><button type="button" class="scshot" data-scshot="1">Take photo</button><input type="file" id="scfile" accept="image/*" capture="environment" hidden>' +
+    '<button type="button" class="scsnap" data-scsnap="1">Trouble reading? Take a photo of the barcode</button><input type="file" id="scbfile" accept="image/*" capture="environment" hidden>' +
     '<form class="scform" id="scform"><input id="sccode" inputmode="numeric" pattern="[0-9 ]*" placeholder="Or type the barcode number" autocomplete="off" aria-label="Barcode number"><button class="primary">Look up</button></form></div></div>';
   document.body.appendChild(dlg);
   video = $('video', dlg);
   dlg.addEventListener('click', function (e) {
     if (e.target.closest('[data-scx]')) close();
     else if (e.target.closest('[data-scmode]')) setMode(e.target.closest('[data-scmode]').dataset.scmode);
+    else if (e.target.closest('[data-sctorch]')) torch(!torchOn);
+    else if (e.target.closest('[data-scsnap]')) $('#scbfile', dlg).click();
     else if (e.target.closest('[data-scshot]')) { if (stream && video && video.videoWidth) shootVideo(); else $('#scfile', dlg).click(); }
   });
   $('#scfile', dlg).addEventListener('change', function (e) {
     var f = e.target.files && e.target.files[0]; if (!f) return;
     var img = new Image(), u = URL.createObjectURL(f);
     img.onload = function () { URL.revokeObjectURL(u); shoot(img, img.naturalWidth, img.naturalHeight); };
+    img.onerror = function () { URL.revokeObjectURL(u); msg('That photo couldn\'t be opened. Try again.'); };
+    img.src = u; e.target.value = '';
+  });
+  $('#scbfile', dlg).addEventListener('change', function (e) {
+    var f = e.target.files && e.target.files[0]; if (!f) return;
+    var img = new Image(), u = URL.createObjectURL(f);
+    msg('Reading the photo\u2026');
+    img.onload = function () { URL.revokeObjectURL(u); stillDecode(img); };
     img.onerror = function () { URL.revokeObjectURL(u); msg('That photo couldn\'t be opened. Try again.'); };
     img.src = u; e.target.value = '';
   });
@@ -66,21 +77,65 @@ function setMode(m) {
   MODE = m === 'label' ? 'label' : 'barcode';
   try { localStorage.setItem(MKEY, MODE); } catch (e) {}
   if (!dlg) return;
+  zoom();
   dlg.classList.toggle('lab', MODE === 'label');
   Array.prototype.forEach.call(dlg.querySelectorAll('[data-scmode]'), function (b) { b.setAttribute('aria-selected', String(b.dataset.scmode === MODE)); });
-  msg(MODE === 'label' ? (stream ? 'Fill the tall box with the front label, then tap Take photo' : 'Tap Take photo to photograph the front label') : 'Point at the barcode; it reads by itself');
+  msg(MODE === 'label' ? (stream ? 'Fill the tall box with the front label, then tap Take photo' : 'Tap Take photo to photograph the front label') : 'Fill the box with the barcode (sideways is fine); it reads by itself');
+}
+/* camera tuning where the browser allows it (mostly Android Chrome): continuous focus, a little zoom for barcodes so the
+   phone can stay far enough back to focus, and a torch button for dim stores */
+async function tune() {
+  track = stream && stream.getVideoTracks()[0]; caps = {};
+  try { caps = (track && track.getCapabilities) ? track.getCapabilities() : {}; } catch (e) {}
+  if (caps.focusMode && caps.focusMode.indexOf('continuous') >= 0) { try { await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch (e) {} }
+  var tb = $('[data-sctorch]', dlg); if (tb) { tb.hidden = !caps.torch; tb.setAttribute('aria-pressed', 'false'); }
+  torchOn = false; zoom();
+}
+function zoom() {
+  if (!track || !caps.zoom) return;
+  var z = MODE === 'barcode' ? Math.min(caps.zoom.max, Math.max(caps.zoom.min, 2)) : caps.zoom.min;
+  track.applyConstraints({ advanced: [{ zoom: z }] }).catch(function () {});
+}
+function torch(on) {
+  if (!track || !caps.torch) return;
+  track.applyConstraints({ advanced: [{ torch: !!on }] }).then(function () { torchOn = !!on; var tb = $('[data-sctorch]', dlg); if (tb) tb.setAttribute('aria-pressed', String(torchOn)); }).catch(function () {});
+}
+/* the part of the camera frame inside the guide box (plus margin), in video pixels */
+function boxRect(margin) {
+  var iw = video.videoWidth, ih = video.videoHeight, vr = video.getBoundingClientRect(), fr = $('.scframe', dlg).getBoundingClientRect();
+  var k = Math.max(vr.width / iw, vr.height / ih), ox = (vr.width - iw * k) / 2, oy = (vr.height - ih * k) / 2;   /* object-fit: cover */
+  var mx = fr.width * margin, my = fr.height * margin;
+  var sx = Math.max(0, (fr.left - vr.left - mx - ox) / k), sy = Math.max(0, (fr.top - vr.top - my - oy) / k);
+  var sw = Math.min(iw - sx, (fr.width + 2 * mx) / k), sh = Math.min(ih - sy, (fr.height + 2 * my) / k);
+  return sw > 50 && sh > 50 ? { x: sx, y: sy, w: sw, h: sh } : { x: 0, y: 0, w: iw, h: ih };
+}
+/* draw src (or part of it) into a canvas no longer than max px, optionally turned 90 degrees (barcodes printed sideways) */
+var CV = [document.createElement('canvas'), document.createElement('canvas')];
+function toCanvas(src, r, max, turn, slot) {
+  var k = Math.min(1, max / Math.max(r.w, r.h)), w = Math.round(r.w * k), h = Math.round(r.h * k), c = CV[slot || 0], g;
+  c.width = turn ? h : w; c.height = turn ? w : h; g = c.getContext('2d', { willReadFrequently: true });
+  if (turn) { g.translate(h, 0); g.rotate(Math.PI / 2); }
+  g.drawImage(src, r.x, r.y, r.w, r.h, 0, 0, w, h);
+  return c;
+}
+function zxTry(c) {
+  try { var res = zxReader.decodeFromCanvas(c), t = res.getText ? res.getText() : res.text; if (valid(t) || /^[01]\d{7}$/.test(t)) return t; } catch (e) {}
+  return '';
+}
+/* a still photo of the barcode: try it straight and turned, at two sizes */
+async function stillDecode(img) {
+  var r = { x: 0, y: 0, w: img.naturalWidth, h: img.naturalHeight };
+  if ('BarcodeDetector' in window) {
+    try { var det = new window.BarcodeDetector({ formats: FORMATS }), rs = await det.detect(img); for (var i = 0; i < rs.length; i++) if (valid(rs[i].rawValue)) return found(rs[i].rawValue); } catch (e) {}
+  }
+  try { await loadZX(); if (!zxReader) zxReader = new window.ZXingBrowser.BrowserMultiFormatOneDReader(new Map([[3, true]])); } catch (e) { return msg('The reader couldn\'t load. Type the number below.'); }
+  var tries = [[2000, false], [2000, true], [1000, false], [1000, true]];
+  for (var j = 0; j < tries.length; j++) { var t = zxTry(toCanvas(img, r, tries[j][0], tries[j][1])); if (t) return found(t); }
+  msg('Couldn\'t read that photo. Get closer, keep it sharp and straight, or type the number below.');
 }
 /* label photo from the live camera: keep only what is inside the tall guide box (plus a little margin), so the label
    fills the picture even with the bottle at a comfortable distance */
-function shootVideo() {
-  var iw = video.videoWidth, ih = video.videoHeight, vr = video.getBoundingClientRect(), fr = $('.scframe', dlg).getBoundingClientRect();
-  var k = Math.max(vr.width / iw, vr.height / ih), ox = (vr.width - iw * k) / 2, oy = (vr.height - ih * k) / 2;   /* object-fit: cover */
-  var mx = fr.width * 0.08, my = fr.height * 0.06;
-  var sx = Math.max(0, (fr.left - vr.left - mx - ox) / k), sy = Math.max(0, (fr.top - vr.top - my - oy) / k);
-  var sw = Math.min(iw - sx, (fr.width + 2 * mx) / k), sh = Math.min(ih - sy, (fr.height + 2 * my) / k);
-  if (!(sw > 50 && sh > 50)) { sx = 0; sy = 0; sw = iw; sh = ih; }
-  shoot(video, sw, sh, sx, sy);
-}
+function shootVideo() { var r = boxRect(0.07); shoot(video, r.w, r.h, r.x, r.y); }
 /* scale to at most 2000 px on the long side (enough to read small print) and hand it over as JPEG */
 function shoot(src, w, h, sx, sy) {
   if (done || !w || !h) return;
@@ -96,6 +151,8 @@ function shoot(src, w, h, sx, sy) {
 function msg(t) { var m = $('#scmsg', dlg); if (m) m.textContent = t; }
 function stop() {
   clearInterval(timer); timer = null;
+  if (torchOn) torch(false);
+  track = null; caps = {};
   try { if (zxControls) zxControls.stop(); } catch (e) {} zxControls = null;
   if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
   stream = null; if (video) video.srcObject = null;
@@ -115,31 +172,47 @@ function loadZX() {
     document.head.appendChild(s);
   });
 }
+/* Built-in detector (Chrome on Android): alternate the whole frame with an enlarged crop of the guide box; after a few
+   seconds without a read, bring in ZXing on the box as a second opinion, and show a tip. */
 async function native() {
   if (!('BarcodeDetector' in window)) return false;
   try {
     var have = await window.BarcodeDetector.getSupportedFormats(), fm = FORMATS.filter(function (f) { return have.indexOf(f) >= 0; });
     if (!fm.length) return false;
-    var det = new window.BarcodeDetector({ formats: fm }), busy = false;
+    var det = new window.BarcodeDetector({ formats: fm }), busy = false, n = 0, t0 = Date.now(), tipped = false;
+    loadZX().then(function () { if (!zxReader) zxReader = new window.ZXingBrowser.BrowserMultiFormatOneDReader(new Map([[3, true]])); }).catch(function () {});
     timer = setInterval(function () {
-      if (busy || MODE !== 'barcode' || !video || video.readyState < 2) return;
-      busy = true;
-      det.detect(video).then(function (rs) { busy = false; for (var i = 0; i < rs.length; i++) if (valid(rs[i].rawValue) || /^[01]\d{7}$/.test(rs[i].rawValue)) return found(rs[i].rawValue); })
-        .catch(function () { busy = false; });
-    }, 150);
+      if (busy || done || MODE !== 'barcode' || !video || video.readyState < 2 || !video.videoWidth) return;
+      busy = true; n++;
+      var slow = Date.now() - t0 > 3500, src = video;
+      if (n % 2 === 0) src = toCanvas(video, boxRect(0.12), 1600, false, 1);
+      if (slow && !tipped) { tipped = true; msg('Hold steady about a hand\u2019s width away' + (caps.torch ? '; tap Light if it\u2019s dim' : '') + '. Sideways is fine.'); }
+      det.detect(src).then(function (rs) {
+        for (var i = 0; i < rs.length; i++) if (valid(rs[i].rawValue) || /^[01]\d{7}$/.test(rs[i].rawValue)) { busy = false; return found(rs[i].rawValue); }
+        if (slow && zxReader && n % 3 === 0) { var t = zxTry(toCanvas(video, boxRect(0.12), 1280, (n % 6) === 0, 0)); if (t) { busy = false; return found(t); } }
+        busy = false;
+      }).catch(function () { busy = false; });
+    }, 130);
     return true;
   } catch (e) { return false; }
 }
+/* ZXing (iPhone Safari, Firefox): decode the guide-box area of each frame ourselves, alternating straight and turned 90
+   degrees, with "try harder" on. Cropping to the box gives the decoder more pixels per bar than the whole frame would. */
 async function zxing() {
   msg('Loading the scanner\u2026');
   await loadZX();
+  if (!zxReader) zxReader = new window.ZXingBrowser.BrowserMultiFormatOneDReader(new Map([[3, true]]));   /* 3 = TRY_HARDER */
   setMode(MODE);
-  var reader = new window.ZXingBrowser.BrowserMultiFormatOneDReader();
-  zxControls = await reader.decodeFromStream(stream, video, function (res) {
-    if (!res || MODE !== 'barcode') return;
-    var t = res.getText ? res.getText() : res.text;
-    if (valid(t) || /^[01]\d{7}$/.test(t)) found(t);
-  });
+  var n = 0, busy = false;
+  timer = setInterval(function () {
+    if (busy || done || MODE !== 'barcode' || !video || video.readyState < 2 || !video.videoWidth) return;
+    busy = true;
+    try {
+      var r = boxRect(0.12), t = zxTry(toCanvas(video, r, 1280, (n++ % 2) === 1, 0));
+      if (!t && n % 4 === 0) t = zxTry(toCanvas(video, { x: 0, y: 0, w: video.videoWidth, h: video.videoHeight }, 1280, (n % 8) === 0, 1));   /* now and then, the whole frame, straight or turned */
+      if (t) found(t);
+    } finally { busy = false; }
+  }, 120);
 }
 async function open() {
   ui(); done = false;
@@ -155,6 +228,7 @@ async function open() {
   }
   dlg.classList.remove('nocam');
   setMode(MODE);
+  tune();
   if (!dlg.open) return stop();   /* closed while asking for permission */
   video.srcObject = stream;
   try { await video.play(); } catch (e) {}

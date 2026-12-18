@@ -111,6 +111,7 @@
     hlp = mk('dialog', 'helpdlg',
       '<div class="hp-head"><h2 id="hpt">Help</h2><button class="hp-x" data-hp="x" aria-label="Close help">×</button></div>' +
       '<div class="hp-body">' + body + '</div>' +
+      '<div class="hp-guide"><a href="help/">Open the full training guide</a><span>Step-by-step lessons for beginners, with pictures.</span></div>' +
       '<div class="hp-foot"><span>Press <kbd>F1</kbd> any time.</span><button data-hp="welcome">Show the welcome screen</button></div>');
     hlp.setAttribute('aria-labelledby', 'hpt');
     hlp.addEventListener('click', function (e) {
@@ -123,6 +124,58 @@
   function openHelp() { if (!hlp) buildHelp(); show(hlp); var x = hlp.querySelector('.hp-x'); if (x) x.focus(); }
   function toggleHelp() { if (hlp && hlp.open) hide(hlp); else openHelp(); }
 
+  /* ---------- the ? menu: quick help, training guide, welcome screen ---------- */
+  var menu, menuBtn;
+  function buildMenu() {
+    menu = mk('div', 'helpmenu',
+      '<button type="button" role="menuitem" data-hm="help"><b>Quick help</b><span>Short answers, right here <kbd>F1</kbd></span></button>' +
+      '<a role="menuitem" href="help/" data-hm="guide"><b>Training guide</b><span>Learn the app step by step, from the beginning</span></a>' +
+      '<button type="button" role="menuitem" data-hm="welcome"><b>Welcome screen</b><span>The tour you saw on your first visit</span></button>');
+    menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', 'Help'); menu.hidden = true;
+    menu.addEventListener('click', function (e) {
+      var a = e.target.closest && e.target.closest('[data-hm]'); if (!a) return;
+      var k = a.getAttribute('data-hm');
+      if (k === 'guide') { closeMenu(); return; }
+      e.preventDefault(); closeMenu();
+      if (k === 'help') openHelp(); else openSplash();
+    });
+    menu.addEventListener('keydown', function (e) {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      e.preventDefault();
+      var it = Array.prototype.slice.call(menu.querySelectorAll('[role=menuitem]')), i = it.indexOf(document.activeElement);
+      it[(i + (e.key === 'ArrowDown' ? 1 : it.length - 1)) % it.length].focus();
+    });
+  }
+  function placeMenu() {
+    var r = menuBtn.getBoundingClientRect();
+    menu.style.top = Math.round(r.bottom + 8) + 'px';
+    menu.style.right = Math.max(8, Math.round(window.innerWidth - r.right)) + 'px';
+  }
+  function openMenu(btn) {
+    if (!menu) buildMenu();
+    menuBtn = btn; placeMenu(); menu.hidden = false; btn.setAttribute('aria-expanded', 'true');
+    var f = menu.querySelector('[role=menuitem]'); if (f) f.focus();
+    window.addEventListener('resize', placeMenu);
+  }
+  function closeMenu(refocus) {
+    if (!menu || menu.hidden) return;
+    menu.hidden = true; window.removeEventListener('resize', placeMenu);
+    if (menuBtn) { menuBtn.setAttribute('aria-expanded', 'false'); if (refocus) menuBtn.focus(); }
+  }
+  function toggleMenu(btn) { if (menu && !menu.hidden) closeMenu(); else openMenu(btn); }
+
+  /* a card at the top of Settings (app.js renders SETCARDS there) */
+  function addSettingsCard() {
+    var A = window.CollectionApp;
+    if (!A || !A.settingsCard || A.__helpCard) return;
+    A.__helpCard = true;
+    A.settingsCard(function () {
+      return '<div class="card guidecard"><div><h3>New to Collection?</h3><p class="muted small">The training guide walks you through everything, one lesson at a time.</p></div>' +
+        '<a class="btn primary" href="help/">Open the training guide</a></div>';
+    }, true);
+    if (/^#\/settings/.test(location.hash) && A.render) A.render();
+  }
+
   /* ---------- wiring ---------- */
   function init() {
     var top = document.querySelector('header.top');
@@ -130,15 +183,19 @@
       var b = document.createElement('button');
       b.className = 'helpbtn'; b.type = 'button'; b.title = 'Help (F1)'; b.setAttribute('aria-label', 'Help');
       b.textContent = '?';
-      b.addEventListener('click', toggleHelp);
+      b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false');
+      b.addEventListener('click', function (e) { e.stopPropagation(); toggleMenu(b); });
       top.appendChild(b);
     }
+    document.addEventListener('click', function (e) { if (menu && !menu.hidden && !menu.contains(e.target)) closeMenu(); });
+    addSettingsCard();
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'F1' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); toggleHelp(); }
+      if (e.key === 'F1' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); closeMenu(); toggleHelp(); }
+      else if (e.key === 'Escape' && menu && !menu.hidden) { closeMenu(true); }
     });
     var force = /[?&]welcome\b/.test(location.search);
     if ((force || !seen()) && !window.__recovering) openSplash();
   }
-  window.CollectionHelp = { openHelp: openHelp, openSplash: openSplash };
+  window.CollectionHelp = { openHelp: openHelp, openSplash: openSplash, guide: 'help/' };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

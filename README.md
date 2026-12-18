@@ -45,6 +45,7 @@ version from Edit collection. Edits to Handbook collections are stored as an ove
 change keep following the Handbook. Custom collections are edited in place. Edits sync with the household.
 
 ## Welcome screen and help
+- `help/index.html`: the full training guide for beginners at collection.fairclouds.com/help (standalone page, no app scripts; lesson ticks are remembered in the browser). Reached from the **?** menu (Quick help, Training guide, Welcome screen), the Help panel, the top of Settings and the page footer.
 - `help.js` / `help.css`: a welcome screen on first visit (remembered in this browser; open it again from Help, or add `?welcome` to the address) and a Help panel from the **?** button in the top bar or **F1**. Esc closes both.
 
 ## Passwords

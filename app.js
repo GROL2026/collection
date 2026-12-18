@@ -780,7 +780,7 @@ window.CollectionApp = {
   inColls: function (id) { var s = INC.get(id); return s ? Array.from(s).map(function (x) { return CM.get(x); }).filter(Boolean) : []; },
   view: function (name, fn) { VIEWS[name] = fn; },
   after: function (fn) { AFTER.push(fn); },
-  settingsCard: function (fn) { SETCARDS.push(fn); },
+  settingsCard: function (fn, first) { if (first) SETCARDS.unshift(fn); else SETCARDS.push(fn); },
   render: function () { render(); },
   browse: function () { return browseHtml(); },
   catPaint: function () { WIN.a = -1; catPaint(true); },

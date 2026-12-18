@@ -1,0 +1,996 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>Training guide - Collection</title>
+<meta name="description" content="Learn Collection from the very beginning: what it does, how to set it up, and how to use every screen.">
+<meta name="theme-color" content="#14110e">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314110e'/%3E%3Cpath d='M11 5h10v4l-2 3v13a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2V12l-2-3z' fill='%23d9942b'/%3E%3C/svg%3E">
+<style>
+:root{
+  color-scheme:dark light;
+  --bg:#14110e;--bg2:#100d0a;--card:#1f1b16;--card2:#2a241d;--line:#3a3128;--text:#f3ebdf;--muted:#ab9d8b;
+  --amber:#e8a838;--amber-d:#b97d14;--green:#7cc680;--red:#e6806a;--blue:#86b2e0;--uni:#c39af0;
+  --glow:rgba(232,168,56,.12);--on-amber:#1a1208;--shadow:0 10px 30px rgba(0,0,0,.45);
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  --r:16px;
+}
+@media (prefers-color-scheme:light){
+  :root{--bg:#f6f1e9;--bg2:#efe7da;--card:#fffdf9;--card2:#f1eadf;--line:#e0d5c4;--text:#2a2118;--muted:#76675a;--amber:#b36f00;--amber-d:#8e5800;
+    --green:#2f7d3a;--red:#b8412b;--blue:#2f6aa3;--uni:#7c4bc0;--glow:rgba(179,111,0,.09);--on-amber:#fff;--shadow:0 10px 30px rgba(80,60,30,.16)}
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:5rem;-webkit-text-size-adjust:100%}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-wrap:break-word}
+a{color:var(--amber)}
+h1,h2,h3{font-family:var(--serif);font-weight:600;letter-spacing:-.01em;line-height:1.2}
+p{margin:.6rem 0}
+kbd{font:600 .8em ui-monospace,Consolas,monospace;background:var(--card2);border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:.05rem .4rem}
+:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
+
+/* ---------- top bar ---------- */
+.bar{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:.8rem;padding:.6rem 1.1rem;padding-top:calc(.6rem + env(safe-area-inset-top,0px));
+  background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:.55rem;font:600 1.15rem var(--serif);color:var(--text);text-decoration:none}
+.logo{width:24px;height:24px;border-radius:7px;background:linear-gradient(145deg,var(--amber),var(--amber-d));position:relative;display:inline-block;box-shadow:0 2px 8px rgba(232,168,56,.35)}
+.logo::after{content:"";position:absolute;inset:4px 7px;background:var(--bg);clip-path:polygon(20% 0,80% 0,80% 25%,100% 45%,100% 100%,0 100%,0 45%,20% 25%)}
+.brand small{font:500 .78rem system-ui,sans-serif;color:var(--muted);letter-spacing:.08em;text-transform:uppercase;margin-left:.2rem}
+.bar .sp{flex:1}
+.btn{display:inline-flex;align-items:center;gap:.45rem;min-height:40px;padding:.45rem 1rem;border-radius:999px;border:1px solid var(--line);background:var(--card2);color:var(--text);
+  font:500 .95rem system-ui,sans-serif;text-decoration:none;cursor:pointer;transition:border-color .15s,transform .1s}
+.btn:hover{border-color:var(--amber)}
+.btn.primary{background:var(--amber);color:var(--on-amber);border-color:transparent;font-weight:600;box-shadow:0 6px 20px rgba(224,160,48,.25)}
+.btn.primary:hover{transform:translateY(-1px)}
+.tocbtn{display:none}
+.progress{position:absolute;left:0;bottom:-1px;height:2px;width:0;background:linear-gradient(90deg,var(--amber-d),var(--amber))}
+
+/* ---------- hero ---------- */
+.hero{position:relative;overflow:hidden;padding:clamp(2.5rem,7vw,5rem) 1.2rem clamp(2rem,5vw,3.5rem);text-align:center;border-bottom:1px solid var(--line);
+  background:radial-gradient(60% 55% at 50% 30%,var(--glow),transparent 70%),radial-gradient(90% 60% at 50% 120%,rgba(120,60,20,.22),transparent 70%),var(--bg2)}
+.hero .eyebrow{display:inline-block;font:600 .78rem system-ui,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:var(--amber);border:1px solid color-mix(in srgb,var(--amber) 45%,transparent);border-radius:999px;padding:.3rem .9rem}
+.hero h1{font-size:clamp(2.4rem,7vw,4rem);margin:1rem 0 .6rem}
+.hero .lead{font:italic clamp(1.1rem,2.6vw,1.35rem)/1.5 var(--serif);color:var(--muted);max-width:38rem;margin:0 auto 1.6rem}
+.shelfpic{width:min(26rem,88vw);height:auto;display:block;margin:0 auto 1rem;overflow:visible}
+.shelfpic .out{fill:rgba(240,232,220,.05);stroke:color-mix(in srgb,var(--text) 40%,transparent);stroke-width:1.2}
+.shelfpic .liq{fill:url(#hLiq);transform-box:fill-box;transform-origin:50% 100%;transform:scaleY(0);animation:fill 1.2s cubic-bezier(.2,.7,.2,1) forwards;animation-delay:calc(.3s + var(--d))}
+.shelfpic .lab{fill:var(--c);opacity:0;animation:fade .7s ease forwards;animation-delay:calc(.9s + var(--d))}
+.shelfpic .cap{fill:#2a2018;stroke:rgba(240,232,220,.3)}
+.shelfpic .wood{fill:#3a2a1c}.shelfpic .wood-hi{fill:#5a4129}
+@keyframes fill{to{transform:scaleY(1)}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.paths{display:grid;grid-template-columns:repeat(3,1fr);gap:.9rem;max-width:58rem;margin:1.8rem auto 0;text-align:left}
+.path{display:block;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:1rem 1.1rem;color:var(--text);text-decoration:none;transition:border-color .15s,transform .15s;box-shadow:var(--shadow)}
+.path:hover{border-color:var(--amber);transform:translateY(-2px)}
+.path .ic{font-size:1.5rem;line-height:1}
+.path b{display:block;font:600 1.08rem var(--serif);margin:.45rem 0 .2rem}
+.path span{color:var(--muted);font-size:.92rem;line-height:1.45}
+.meta-row{display:flex;gap:1.4rem;justify-content:center;flex-wrap:wrap;color:var(--muted);font-size:.9rem;margin-top:1.4rem}
+
+/* ---------- layout ---------- */
+.wrap{display:grid;grid-template-columns:16rem minmax(0,1fr);gap:2.5rem;max-width:72rem;margin:0 auto;padding:2rem 1.2rem 4rem}
+.toc{position:sticky;top:4.6rem;align-self:start;max-height:calc(100vh - 5.5rem);overflow:auto;font-size:.92rem;padding-right:.4rem;scrollbar-width:thin}
+.toc h4{font:700 .72rem system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:1.2rem 0 .4rem}
+.toc a{display:flex;align-items:center;gap:.5rem;padding:.32rem .6rem;border-radius:8px;color:var(--muted);text-decoration:none;border-left:2px solid transparent}
+.toc a:hover{color:var(--text);background:var(--card)}
+.toc a.on{color:var(--text);background:var(--card);border-left-color:var(--amber)}
+.toc a .ck{margin-left:auto;color:var(--green);font-size:.85rem;visibility:hidden}
+.toc a.done .ck{visibility:visible}
+.meter{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.8rem .9rem}
+.meter b{font:600 1rem var(--serif)}
+.meter .track{height:8px;border-radius:99px;background:var(--card2);margin:.5rem 0 .3rem;overflow:hidden}
+.meter .track i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--amber-d),var(--amber));border-radius:99px;transition:width .4s}
+.meter small{color:var(--muted)}
+main{min-width:0}
+
+/* ---------- parts and sections ---------- */
+.part{margin:0 0 3.5rem}
+.parthead{display:flex;align-items:baseline;gap:1rem;border-bottom:1px solid var(--line);padding-bottom:.6rem;margin-bottom:1.2rem}
+.parthead .num{font:600 3.2rem/1 var(--serif);color:var(--amber);opacity:.9}
+.parthead h2{font-size:clamp(1.6rem,3.5vw,2.1rem);margin:0}
+.parthead p{margin:.2rem 0 0;color:var(--muted)}
+section.sec{margin:2rem 0}
+section.sec>h3{font-size:1.35rem;margin:0 0 .5rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:1.1rem 1.25rem;margin:1rem 0}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:.8rem}
+.idea{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:1rem;position:relative;overflow:hidden}
+.idea::before{content:"";position:absolute;inset:0 0 auto 0;height:3px;background:var(--c,var(--amber))}
+.idea .ic{font-size:1.6rem}
+.idea b{display:block;font:600 1.08rem var(--serif);margin:.35rem 0 .15rem}
+.idea p{margin:0;color:var(--muted);font-size:.93rem;line-height:1.5}
+
+/* flow diagram */
+.flow{display:flex;align-items:stretch;gap:0;margin:1.4rem 0;flex-wrap:wrap}
+.flow .st{flex:1;min-width:8.5rem;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:.8rem .9rem;text-align:center}
+.flow .st b{display:block;font:600 1rem var(--serif)}
+.flow .st span{font-size:.82rem;color:var(--muted)}
+.flow .st .tab{display:inline-block;margin-top:.35rem;font:600 .72rem system-ui;letter-spacing:.06em;text-transform:uppercase;color:var(--amber)}
+.flow .ar{align-self:center;color:var(--amber);font-size:1.3rem;padding:0 .35rem}
+
+/* callouts */
+.note{display:flex;gap:.8rem;border-radius:14px;padding:.85rem 1rem;margin:1rem 0;border:1px solid var(--line);background:var(--card)}
+.note .ni{flex:none;width:1.9rem;height:1.9rem;border-radius:50%;display:grid;place-items:center;font-size:1rem;font-weight:700}
+.note.tip{border-color:color-mix(in srgb,var(--green) 40%,var(--line));background:color-mix(in srgb,var(--green) 7%,var(--card))}
+.note.tip .ni{background:color-mix(in srgb,var(--green) 22%,transparent);color:var(--green)}
+.note.know{border-color:color-mix(in srgb,var(--blue) 40%,var(--line));background:color-mix(in srgb,var(--blue) 7%,var(--card))}
+.note.know .ni{background:color-mix(in srgb,var(--blue) 22%,transparent);color:var(--blue)}
+.note.warn{border-color:color-mix(in srgb,var(--red) 45%,var(--line));background:color-mix(in srgb,var(--red) 7%,var(--card))}
+.note.warn .ni{background:color-mix(in srgb,var(--red) 22%,transparent);color:var(--red)}
+.note p{margin:.1rem 0}
+.note b.t{display:block;font-size:.78rem;letter-spacing:.1em;text-transform:uppercase;margin-bottom:.1rem}
+
+/* lessons */
+.lesson{background:var(--card);border:1px solid var(--line);border-radius:20px;margin:1.6rem 0;overflow:hidden;box-shadow:var(--shadow)}
+.lesson>header{display:flex;align-items:center;gap:1rem;padding:1rem 1.25rem;background:linear-gradient(120deg,color-mix(in srgb,var(--amber) 12%,var(--card)),var(--card));border-bottom:1px solid var(--line)}
+.lesson .ln{flex:none;width:2.8rem;height:2.8rem;border-radius:12px;display:grid;place-items:center;font:600 1.3rem var(--serif);background:var(--amber);color:var(--on-amber)}
+.lesson h3{margin:0;font-size:1.25rem}
+.lesson .why{margin:.1rem 0 0;color:var(--muted);font-size:.92rem}
+.lesson .time{margin-left:auto;flex:none;font-size:.8rem;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:.15rem .6rem;white-space:nowrap}
+.lesson .body{display:grid;grid-template-columns:minmax(0,1fr) 15.5rem;gap:1.4rem;padding:1.2rem 1.25rem}
+.lesson .body.wide{grid-template-columns:1fr}
+.lesson footer{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap;padding:.8rem 1.25rem;border-top:1px solid var(--line);background:var(--card2)}
+.done-toggle{display:inline-flex;align-items:center;gap:.5rem;cursor:pointer;font-weight:500;user-select:none}
+.done-toggle input{width:1.2rem;height:1.2rem;accent-color:var(--green)}
+.lesson.is-done>header .ln{background:var(--green)}
+ol.steps{list-style:none;counter-reset:s;margin:0;padding:0}
+ol.steps>li{counter-increment:s;position:relative;padding:0 0 1rem 2.7rem}
+ol.steps>li::before{content:counter(s);position:absolute;left:0;top:.05rem;width:1.85rem;height:1.85rem;border-radius:50%;display:grid;place-items:center;
+  font:600 .9rem system-ui;background:var(--card2);border:1px solid var(--line);color:var(--amber)}
+ol.steps>li:not(:last-child)::after{content:"";position:absolute;left:.9rem;top:2.1rem;bottom:.2rem;width:1px;background:var(--line)}
+ol.steps>li:last-child{padding-bottom:0}
+.ui{display:inline-block;font:600 .88em system-ui,sans-serif;background:var(--card2);border:1px solid var(--line);border-radius:8px;padding:.02rem .45rem;white-space:nowrap;color:var(--text)}
+.ui.amber{background:var(--amber);color:var(--on-amber);border-color:transparent}
+.ui.tab{border-radius:999px}
+
+/* ---------- mock screens ---------- */
+.phone{position:relative;width:100%;max-width:15.5rem;margin:0 auto;border-radius:30px;padding:10px;background:linear-gradient(160deg,#3a3129,#1a1511);box-shadow:var(--shadow),0 0 0 1px rgba(255,255,255,.06) inset}
+.screen{border-radius:22px;overflow:hidden;background:#14110e;color:#f3ebdf;font-size:11px;line-height:1.35;min-height:22rem;display:flex;flex-direction:column;
+  --m-card:#1f1b16;--m-card2:#2a241d;--m-line:#3a3128;--m-muted:#ab9d8b;--m-amber:#e8a838}
+.screen .notch{height:16px;display:flex;justify-content:center;align-items:center}
+.screen .notch i{width:56px;height:5px;border-radius:9px;background:#000}
+.m-top{display:flex;align-items:center;gap:5px;padding:5px 8px;border-bottom:1px solid var(--m-line)}
+.m-top .lg{width:12px;height:12px;border-radius:4px;background:linear-gradient(145deg,#e8a838,#b97d14)}
+.m-top b{font:600 11.5px var(--serif)}
+.m-top .chipm{margin-left:auto;border:1px solid var(--m-line);border-radius:99px;padding:1px 6px;font-size:8.5px;color:var(--m-muted)}
+.m-top .q{width:15px;height:15px;border-radius:50%;border:1px solid var(--m-line);display:grid;place-items:center;font:600 9px Georgia,serif;color:var(--m-muted)}
+.m-body{flex:1;padding:8px;display:flex;flex-direction:column;gap:6px}
+.m-h{font:600 15px var(--serif);margin:1px 0}
+.m-card{background:var(--m-card);border:1px solid var(--m-line);border-radius:9px;padding:6px 7px}
+.m-muted{color:var(--m-muted);font-size:9px}
+.m-row{display:flex;align-items:center;gap:5px}
+.m-sp{flex:1}
+.m-btn{border:1px solid var(--m-line);background:var(--m-card2);border-radius:6px;padding:2px 6px;font-size:9px}
+.m-btn.on-own{background:rgba(124,198,128,.18);border-color:#7cc680;color:#a9e0ac}
+.m-btn.on-want{background:rgba(232,168,56,.18);border-color:#e8a838;color:#f2c672}
+.m-btn.amb{background:#e8a838;color:#1a1208;border-color:transparent;font-weight:600}
+.m-search{border:1px solid var(--m-amber);border-radius:8px;padding:5px 7px;display:flex;align-items:center;gap:5px;color:#f3ebdf}
+.m-search .cur{display:inline-block;width:1px;height:10px;background:#e8a838;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.m-sug{border:1px solid var(--m-line);border-radius:8px;overflow:hidden}
+.m-sug div{padding:4px 7px;border-bottom:1px solid var(--m-line)}
+.m-sug div:last-child{border:0}
+.m-sug .hl{background:var(--m-card2)}
+.m-bar{height:5px;border-radius:9px;background:var(--m-card2);overflow:hidden;margin-top:3px}
+.m-bar i{display:block;height:100%;background:linear-gradient(90deg,#b97d14,#e8a838);border-radius:9px}
+.m-stats{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.m-stat{background:var(--m-card);border:1px solid var(--m-line);border-radius:8px;padding:5px 6px;font:600 15px var(--serif)}
+.m-stat small{display:block;font:400 8px system-ui;color:var(--m-muted)}
+.m-nav{display:flex;justify-content:space-around;border-top:1px solid var(--m-line);padding:6px 2px 8px;background:#18140f}
+.m-nav span{font-size:8px;color:var(--m-muted);text-align:center}
+.m-nav span.on{color:#e8a838}
+.m-nav span i{display:block;width:12px;height:12px;margin:0 auto 2px;border-radius:4px;background:currentColor;opacity:.55}
+.vt{display:inline-block;font:700 8.5px system-ui;letter-spacing:.06em;border-radius:5px;padding:2px 5px}
+.vt.b{background:rgba(124,198,128,.2);color:#9fdca3}
+.vt.m{background:rgba(232,168,56,.2);color:#f2c672}
+.vt.p{background:rgba(230,128,106,.2);color:#f0a594}
+.ring{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font:600 13px var(--serif);background:conic-gradient(#e8a838 calc(var(--v)*1%),#2a241d 0);position:relative}
+.ring::after{content:"";position:absolute;inset:4px;border-radius:50%;background:var(--m-card)}
+.ring span{position:relative;z-index:1}
+.m-field{border:1px solid var(--m-line);border-radius:6px;padding:3px 6px;color:var(--m-muted);font-size:9px;background:#14110e}
+.m-label{font-size:8.5px;color:var(--m-muted);margin-top:2px}
+.m-photo{height:44px;border-radius:7px;border:1px dashed var(--m-line);display:grid;place-items:center;color:var(--m-muted);font-size:8.5px;
+  background:repeating-linear-gradient(45deg,transparent 0 6px,rgba(255,255,255,.02) 6px 12px)}
+.m-cam{flex:1;border-radius:9px;background:radial-gradient(70% 60% at 50% 45%,#3a2e22,#0c0a08);position:relative;min-height:150px;display:grid;place-items:center}
+.m-cam .frame{width:70%;height:42%;border:2px solid #e8a838;border-radius:8px;box-shadow:0 0 0 999px rgba(0,0,0,.35);position:relative}
+.m-cam .frame::after{content:"";position:absolute;left:6%;right:6%;top:50%;height:2px;background:#e6806a;box-shadow:0 0 8px #e6806a;animation:scanl 1.8s ease-in-out infinite}
+@keyframes scanl{0%,100%{transform:translateY(-14px)}50%{transform:translateY(14px)}}
+.m-cam .bars{position:absolute;width:44%;height:18%;background:repeating-linear-gradient(90deg,#ddd 0 2px,transparent 2px 4px,#ddd 4px 5px,transparent 5px 8px);opacity:.75}
+.m-seg{display:flex;border:1px solid var(--m-line);border-radius:7px;overflow:hidden}
+.m-seg span{flex:1;text-align:center;padding:3px;font-size:9px}
+.m-seg span.on{background:var(--m-card2);color:#e8a838}
+.cap{text-align:center;font-size:.82rem;color:var(--muted);margin:.6rem 0 0}
+
+/* annotated layout */
+.anno{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:1.5rem;align-items:center}
+.desk{border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#14110e;color:#f3ebdf;box-shadow:var(--shadow);font-size:12px}
+.desk .chrome{display:flex;gap:5px;padding:7px 9px;background:#221c16;border-bottom:1px solid #3a3128}
+.desk .chrome i{width:9px;height:9px;border-radius:50%;background:#4a3f33}
+.desk .hdr{display:flex;align-items:center;flex-wrap:wrap;gap:5px 4px;padding:8px 9px;border-bottom:1px solid #3a3128;position:relative}
+.desk .hdr .pill{padding:2px 6px;border-radius:99px;color:#ab9d8b;font-size:10px}
+.desk .hdr .pill.on{background:#2a241d;color:#f3ebdf;box-shadow:inset 0 0 0 1px #3a3128}
+.desk .hdr .chipm{border:1px solid #3a3128;border-radius:99px;padding:2px 8px;font-size:10px;color:#ab9d8b}
+.desk .bd{padding:10px;display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.desk .bd div{background:#1f1b16;border:1px solid #3a3128;border-radius:8px;height:38px}
+.desk .bd div.w{grid-column:span 4;height:64px}
+.pin{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--amber);color:var(--on-amber);font:700 10px system-ui;box-shadow:0 0 0 3px rgba(232,168,56,.25);flex:none}
+.legend{list-style:none;margin:0;padding:0}
+.legend li{display:flex;gap:.7rem;align-items:flex-start;padding:.45rem 0;border-bottom:1px dashed var(--line)}
+.legend li:last-child{border:0}
+.legend .pin{width:22px;height:22px;font-size:11px;margin-top:.15rem}
+
+/* tour */
+.tour{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:1rem}
+.tcard{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:1rem 1.1rem;display:flex;flex-direction:column}
+.tcard .tt{display:flex;align-items:center;gap:.6rem}
+.tcard .tt .ic{width:2.2rem;height:2.2rem;border-radius:10px;display:grid;place-items:center;font-size:1.15rem;background:var(--card2);border:1px solid var(--line)}
+.tcard h4{margin:0;font:600 1.15rem var(--serif)}
+.tcard p{color:var(--muted);font-size:.93rem;margin:.6rem 0}
+.tcard ul{margin:.2rem 0 .8rem;padding-left:1.1rem;font-size:.92rem}
+.tcard .btn{margin-top:auto;align-self:flex-start;min-height:34px;font-size:.88rem}
+
+/* verdict + bands */
+.bands{display:flex;border-radius:12px;overflow:hidden;border:1px solid var(--line);margin:.8rem 0}
+.bands div{flex:1;padding:.55rem .5rem;text-align:center;font-size:.82rem;line-height:1.3}
+.bands div b{display:block;font:600 .95rem var(--serif)}
+.vtag{display:inline-block;font:700 .74rem system-ui;letter-spacing:.07em;border-radius:6px;padding:.2rem .5rem;vertical-align:.1em}
+.vtag.b{background:color-mix(in srgb,var(--green) 20%,transparent);color:var(--green)}
+.vtag.m{background:color-mix(in srgb,var(--amber) 20%,transparent);color:var(--amber)}
+.vtag.p{background:color-mix(in srgb,var(--red) 20%,transparent);color:var(--red)}
+table.simple{width:100%;border-collapse:collapse;font-size:.94rem}
+table.simple th,table.simple td{text-align:left;padding:.55rem .6rem;border-bottom:1px solid var(--line);vertical-align:top}
+table.simple th{font:700 .74rem system-ui;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+
+/* glossary + faq */
+.gloss{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:.8rem}
+.gloss div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.75rem .9rem}
+.gloss dt{font:600 1.02rem var(--serif);color:var(--amber)}
+.gloss dd{margin:.2rem 0 0;color:var(--muted);font-size:.92rem;line-height:1.5}
+.gsearch{width:100%;max-width:24rem;font:inherit;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:.55rem 1rem;margin-bottom:1rem}
+details.faq{background:var(--card);border:1px solid var(--line);border-radius:12px;margin:.6rem 0;overflow:hidden}
+details.faq summary{cursor:pointer;list-style:none;padding:.85rem 1rem;font-weight:600;display:flex;align-items:center;gap:.6rem}
+details.faq summary::-webkit-details-marker{display:none}
+details.faq summary::after{content:"+";margin-left:auto;color:var(--amber);font-size:1.3rem;line-height:1;transition:transform .2s}
+details.faq[open] summary::after{transform:rotate(45deg)}
+details.faq .a{padding:0 1rem .9rem;color:var(--text)}
+details.faq .a p{margin:.3rem 0}
+
+.cta{text-align:center;padding:2.2rem 1.2rem;border-radius:22px;border:1px solid var(--line);
+  background:radial-gradient(60% 80% at 50% 0%,var(--glow),transparent 70%),var(--card)}
+.cta h2{margin:.2rem 0 .4rem;font-size:1.8rem}
+.foot{max-width:72rem;margin:0 auto;padding:1.2rem;color:var(--muted);font-size:.85rem;border-top:1px solid var(--line);text-align:center}
+
+/* ---------- responsive ---------- */
+@media (max-width:980px){
+  .wrap{grid-template-columns:1fr;gap:0}
+  .tocbtn{display:inline-flex}
+  .toc{position:fixed;inset:0 auto 0 0;top:0;z-index:40;width:min(19rem,86vw);max-height:none;height:100%;background:var(--bg);border-right:1px solid var(--line);
+    padding:calc(1rem + env(safe-area-inset-top,0px)) 1rem 2rem;transform:translateX(-102%);transition:transform .25s ease;box-shadow:var(--shadow)}
+  .toc.open{transform:none}
+  .scrim{position:fixed;inset:0;z-index:35;background:rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .2s}
+  .scrim.open{opacity:1;pointer-events:auto}
+  .lesson .body{grid-template-columns:1fr}
+  .lesson .body .phone{max-width:14rem}
+}
+@media (max-width:760px){
+  body{font-size:16px}
+  .paths,.grid2,.anno{grid-template-columns:1fr}
+  .grid4{grid-template-columns:1fr 1fr}
+  .flow{flex-direction:column}
+  .flow .ar{transform:rotate(90deg);text-align:center;padding:.2rem 0}
+  .bar .back-t{display:none}
+  .lesson>header{flex-wrap:wrap}
+  .lesson .time{margin-left:3.8rem}
+  .bands{flex-direction:column}
+  .brand small{display:none}
+}
+@media print{
+  .bar,.toc,.scrim,.paths,.lesson footer,.cta .btn{display:none!important}
+  body{background:#fff;color:#000}
+  .wrap{display:block}
+  .lesson,.card,.idea,.tcard{box-shadow:none;break-inside:avoid}
+  details.faq{break-inside:avoid}
+  details.faq .a{display:block}
+}
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <button class="btn tocbtn" id="tocbtn" aria-controls="toc" aria-expanded="false">☰ <span>Contents</span></button>
+  <a class="brand" href="/"><span class="logo" aria-hidden="true"></span><span>Collection</span><small>Training guide</small></a>
+  <span class="sp"></span>
+  <a class="btn primary" href="/">← <span class="back-t">Back to the app</span></a>
+  <div class="progress" id="progress"></div>
+</header>
+
+<section class="hero">
+  <svg class="shelfpic" viewBox="0 8 480 207" aria-hidden="true" focusable="false"><defs>
+    <linearGradient id="hLiq" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e8a83a"/><stop offset="1" stop-color="#8a4a14"/></linearGradient></defs>
+    <g id="bottles"></g>
+    <rect class="wood" x="24" y="190" width="432" height="14" rx="2"/><rect class="wood-hi" x="24" y="190" width="432" height="2"/>
+  </svg>
+  <span class="eyebrow">Start here · no experience needed</span>
+  <h1>Learning Collection</h1>
+  <p class="lead">A friendly, step-by-step guide to the app that keeps track of the bourbon you own, the bottles you're hunting, and whether the one in front of you is worth buying.</p>
+  <div class="paths">
+    <a class="path" href="#basics"><span class="ic">🥃</span><b>I'm brand new</b><span>Start at the beginning. Ten minutes and you'll know your way around.</span></a>
+    <a class="path" href="#l3"><span class="ic">🛒</span><b>I'm in a store right now</b><span>Jump straight to looking up a bottle and getting a buy-or-pass answer.</span></a>
+    <a class="path" href="#l6"><span class="ic">📦</span><b>I want to log my bottles</b><span>Go through the bottles you already own and put them on your Shelf.</span></a>
+  </div>
+  <div class="meta-row"><span>⏱ About 25 minutes in all</span><span>📱 Works on phone and computer</span><span>✓ Tick off lessons as you go</span></div>
+</section>
+
+<div class="scrim" id="scrim"></div>
+<div class="wrap">
+  <nav class="toc" id="toc" aria-label="Contents">
+    <div class="meter"><b>Your progress</b><div class="track"><i id="meterbar"></i></div><small id="metertxt">0 of 10 lessons done</small></div>
+    <h4>Part 1 · The basics</h4>
+    <a href="#basics">What Collection is</a>
+    <a href="#ideas">The five big ideas</a>
+    <a href="#journey">How a bottle moves through the app</a>
+    <h4>Part 2 · Getting set up</h4>
+    <a href="#open">Open the app (and keep it handy)</a>
+    <a href="#layout">Finding your way around</a>
+    <a href="#account">Create your account</a>
+    <a href="#household">Share with your household</a>
+    <h4>Part 3 · A tour of the screens</h4>
+    <a href="#tour">The five tabs</a>
+    <h4>Part 4 · Lessons</h4>
+    <a href="#l1" data-l="l1">1. Have and Want <span class="ck">✓</span></a>
+    <a href="#l2" data-l="l2">2. Pick a collection to work on <span class="ck">✓</span></a>
+    <a href="#l3" data-l="l3">3. Look up a bottle in a store <span class="ck">✓</span></a>
+    <a href="#l4" data-l="l4">4. Scan a barcode or a label <span class="ck">✓</span></a>
+    <a href="#l5" data-l="l5">5. Your collector profile <span class="ck">✓</span></a>
+    <a href="#l6" data-l="l6">6. Scan my collection <span class="ck">✓</span></a>
+    <a href="#l7" data-l="l7">7. Fill in a Shelf record <span class="ck">✓</span></a>
+    <a href="#l8" data-l="l8">8. Make a collection your own <span class="ck">✓</span></a>
+    <a href="#l9" data-l="l9">9. Insights and Claude's reviews <span class="ck">✓</span></a>
+    <a href="#l10" data-l="l10">10. Keep a backup <span class="ck">✓</span></a>
+    <h4>Part 5 · Reference</h4>
+    <a href="#card">Reading a bottle card</a>
+    <a href="#glossary">Glossary</a>
+    <a href="#faq">Questions and fixes</a>
+    <a href="#keys">Keyboard shortcuts</a>
+  </nav>
+
+  <main>
+  <!-- ================= PART 1 ================= -->
+  <div class="part">
+    <div class="parthead"><span class="num">1</span><div><h2>The basics</h2><p>What the app is for, in plain words.</p></div></div>
+
+    <section class="sec" id="basics">
+      <h3>What Collection is</h3>
+      <p>Collection is a website that works like an app on your phone or computer. It helps you do three things:</p>
+      <div class="grid2" style="grid-template-columns:repeat(3,1fr)">
+        <div class="idea" style="--c:var(--green)"><span class="ic">🏠</span><b>Remember what you own</b><p>Every bottle on your shelf, with photos, what you paid and where it's kept.</p></div>
+        <div class="idea" style="--c:var(--amber)"><span class="ic">🎯</span><b>Plan what to buy</b><p>Pick a collection to complete and see which bottles you're still missing.</p></div>
+        <div class="idea" style="--c:var(--blue)"><span class="ic">🛒</span><b>Decide in the store</b><p>Look up any bottle and get a clear answer: grab it, worth a look, or pass.</p></div>
+      </div>
+      <div class="note know"><span class="ni">i</span><div><b class="t">Good to know</b><p>You don't need to know anything about bourbon to use it. The app comes with ready-made collections from <i>The Bourbon Collector's Handbook 2026</i> and a guide to about 380 well-known bottles, so it can explain what's worth having.</p></div></div>
+    </section>
+
+    <section class="sec" id="ideas">
+      <h3>The five big ideas</h3>
+      <p>Everything in the app is built from these five things. Learn them and the rest falls into place.</p>
+      <div class="grid4" style="grid-template-columns:repeat(auto-fit,minmax(11.5rem,1fr))">
+        <div class="idea"><span class="ic">🍾</span><b>Bottle</b><p>A kind of whiskey you can buy, like <i>Eagle Rare 10 Year</i>. The app knows tens of thousands of them.</p></div>
+        <div class="idea" style="--c:var(--green)"><span class="ic">🗄️</span><b>Shelf</b><p>The real bottles you own. Two of the same kind are two Shelf records.</p></div>
+        <div class="idea" style="--c:var(--amber)"><span class="ic">⭐</span><b>Wishlist</b><p>Bottles you want. Tap <span class="ui">Want</span> on any bottle to add it. It's yours alone.</p></div>
+        <div class="idea" style="--c:var(--uni)"><span class="ic">📚</span><b>Collection</b><p>A themed set to work toward, like every bottle in a yearly release. Each has goals and a progress bar.</p></div>
+        <div class="idea" style="--c:var(--blue)"><span class="ic">🏡</span><b>Household</b><p>You and the people you share with. Your Shelf and collections are shared; each Wishlist is personal.</p></div>
+      </div>
+    </section>
+
+    <section class="sec" id="journey">
+      <h3>How a bottle moves through the app</h3>
+      <p>Here is the life of a typical bottle. Each step happens on a different screen, shown in amber.</p>
+      <div class="flow" role="list">
+        <div class="st" role="listitem"><b>Find it</b><span>Search, browse or scan</span><br><span class="tab">Bottles</span></div><span class="ar" aria-hidden="true">→</span>
+        <div class="st" role="listitem"><b>Want it</b><span>Tap Want, set a max price</span><br><span class="tab">Wishlist</span></div><span class="ar" aria-hidden="true">→</span>
+        <div class="st" role="listitem"><b>Check it</b><span>In the store: buy or pass?</span><br><span class="tab">Bottles</span></div><span class="ar" aria-hidden="true">→</span>
+        <div class="st" role="listitem"><b>Own it</b><span>Tap Have, add photos</span><br><span class="tab">Shelf</span></div><span class="ar" aria-hidden="true">→</span>
+        <div class="st" role="listitem"><b>Count it</b><span>Progress bars fill in</span><br><span class="tab">Dashboard</span></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ================= PART 2 ================= -->
+  <div class="part">
+    <div class="parthead"><span class="num">2</span><div><h2>Getting set up</h2><p>Five minutes, once.</p></div></div>
+
+    <section class="sec" id="open">
+      <h3>Open the app (and keep it handy)</h3>
+      <p>Type <b>collection.fairclouds.com</b> into your web browser, the same way you'd visit any website. The first time, a welcome screen with three bottles appears. Tap <span class="ui amber">Get started</span>.</p>
+      <p>You'll use it most on your phone in stores, so put an icon on your home screen. It then opens like any other app.</p>
+      <div class="grid2">
+        <div class="card"><b>iPhone or iPad (Safari)</b><ol class="steps" style="margin-top:.7rem">
+          <li>Open the site in <b>Safari</b>.</li>
+          <li>Tap the <b>Share</b> button (a square with an arrow pointing up).</li>
+          <li>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li></ol></div>
+        <div class="card"><b>Android (Chrome)</b><ol class="steps" style="margin-top:.7rem">
+          <li>Open the site in <b>Chrome</b>.</li>
+          <li>Tap the <b>⋮</b> menu at the top right.</li>
+          <li>Tap <b>Add to Home screen</b> (or <b>Install app</b>), then <b>Add</b>.</li></ol></div>
+      </div>
+      <div class="note tip"><span class="ni">✓</span><div><b class="t">Tip</b><p>You can use the app without an account. Everything is saved in that one browser. Signing in (below) is what lets you share with your household and use your data on more than one device.</p></div></div>
+    </section>
+
+    <section class="sec" id="layout">
+      <h3>Finding your way around</h3>
+      <p>Every screen has the same top bar. On a computer the tabs sit in the top bar; on a phone they move to the <b>bottom</b> of the screen, where your thumb can reach them.</p>
+      <div class="anno">
+        <div class="desk" aria-hidden="true">
+          <div class="chrome"><i></i><i></i><i></i></div>
+          <div class="hdr">
+            <span class="pin">1</span><span style="width:13px;height:13px;border-radius:4px;background:linear-gradient(145deg,#e8a838,#b97d14)"></span><b style="font-family:var(--serif)">Collection</b>
+            <span style="flex:1"></span><span class="pin">2</span>
+            <span class="pill on">Dashboard</span><span class="pill">Bottles</span><span class="pill">Shelf</span><span class="pill">Wishlist</span><span class="pill">Settings</span>
+            <span class="pin">3</span><span class="chipm">Synced</span><span class="pin">4</span><span class="chipm" style="border-radius:50%;padding:2px 6px;font-family:Georgia">?</span>
+          </div>
+          <div class="bd"><div></div><div></div><div></div><div></div><div class="w"></div></div>
+        </div>
+        <ol class="legend">
+          <li><span class="pin">1</span><div><b>Collection logo</b><br><span style="color:var(--muted)">Tap it any time to go back to the Dashboard.</span></div></li>
+          <li><span class="pin">2</span><div><b>The five tabs</b><br><span style="color:var(--muted)">Dashboard, Bottles, Shelf, Wishlist and Settings. The one you're on is highlighted.</span></div></li>
+          <li><span class="pin">3</span><div><b>The sync button</b><br><span style="color:var(--muted)">Says <i>Sign in to sync</i> until you sign in, then <i>Synced</i> when everything is saved.</span></div></li>
+          <li><span class="pin">4</span><div><b>The ? button</b><br><span style="color:var(--muted)">Opens a menu: quick help, this training guide, and the welcome screen.</span></div></li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="sec" id="account">
+      <h3>Create your account</h3>
+      <div class="lesson" style="margin-top:.8rem;box-shadow:none">
+        <div class="body">
+          <ol class="steps">
+            <li>Tap the sync button in the top bar. It says <span class="ui">Sign in to sync</span></li>
+            <li>Type your <b>email address</b>.</li>
+            <li>Make up a <b>password of at least 10 characters</b> and type it in the password box.</li>
+            <li>Tap <span class="ui">Create account</span>. (Next time, use <span class="ui amber">Sign in</span> with the same email and password.)</li>
+            <li>The button now says <span class="ui">Set up sharing</span>. That's the next step below.</li>
+          </ol>
+          <div>
+            <div class="phone" aria-hidden="true"><div class="screen"><div class="notch"><i></i></div>
+              <div class="m-top"><span class="lg"></span><b>Collection</b><span class="chipm" style="border-color:#e8a838;color:#e8a838">Sign in to sync</span><span class="q">?</span></div>
+              <div class="m-body"><div class="m-card" style="padding:9px">
+                <div style="font:600 12px var(--serif)">Sign in to sync</div>
+                <div class="m-muted" style="margin:3px 0 6px">Keeps your Have/Want in the cloud and shared with your household.</div>
+                <div class="m-label">Email</div><div class="m-field">you@example.com</div>
+                <div class="m-label">Password (10+ characters to create an account)</div><div class="m-field">••••••••••••</div>
+                <div class="m-muted" style="color:#e8a838;margin:5px 0">Forgot your password?</div>
+                <div class="m-row" style="justify-content:flex-end;margin-top:6px"><span class="m-btn">Close</span><span class="m-btn">Create account</span><span class="m-btn amb">Sign in</span></div>
+              </div></div></div></div>
+            <p class="cap">The sign-in panel</p>
+          </div>
+        </div>
+      </div>
+      <div class="note warn"><span class="ni">!</span><div><b class="t">Forgot your password?</b><p>Tap <span class="ui">Forgot your password?</span> on the sign-in panel and an email with a link is sent to you. Open that link <b>in the same browser</b> you asked from, or it won't work. If no email arrives within a few minutes, ask the person who runs the site.</p></div></div>
+    </section>
+
+    <section class="sec" id="household">
+      <h3>Share with your household</h3>
+      <p>A <b>household</b> is the group of people who share one collection, such as you and your spouse. <b>Only one person creates it.</b> Everyone else joins with a code.</p>
+      <div class="grid2">
+        <div class="card"><b>Person 1: create the household</b><ol class="steps" style="margin-top:.7rem">
+          <li>Signed in, tap <span class="ui">Set up sharing</span>.</li>
+          <li>Give the household a name and type <b>your name</b> (others will see it).</li>
+          <li>Tap <span class="ui amber">Create household</span>.</li>
+          <li>Under <b>Invite someone</b>, choose <i>Household member</i> and tap <span class="ui">Make invite code</span>.</li>
+          <li>Send the code to the other person privately (text it). It works once and lasts 7 days.</li></ol></div>
+        <div class="card"><b>Person 2: join it</b><ol class="steps" style="margin-top:.7rem">
+          <li>Create your own account (above).</li>
+          <li>Tap <span class="ui">Set up sharing</span>.</li>
+          <li>In the lower box, type the <b>invite code</b> and your name.</li>
+          <li>Tap <span class="ui amber">Join</span>. The button changes to <span class="ui">Synced</span>.</li></ol></div>
+      </div>
+      <table class="simple card" style="padding:0;overflow:hidden">
+        <thead><tr><th>Role</th><th>Who it's for</th><th>What they can do</th></tr></thead>
+        <tbody>
+          <tr><td><b>Owner</b></td><td>Whoever created the household</td><td>Everything, plus making invite codes.</td></tr>
+          <tr><td><b>Member</b></td><td>Your spouse or partner</td><td>Everything: the Shelf, collections and Claude's analysis are shared.</td></tr>
+          <tr><td><b>Friend</b></td><td>Someone you want to show your collection to</td><td>Looks, and keeps their own Have/Want, but can't change your Shelf or collections.</td></tr>
+        </tbody>
+      </table>
+      <div class="note know"><span class="ni">i</span><div><b class="t">What's shared and what isn't</b><p><b>Shared:</b> the Shelf (a bottle either of you owns counts for both), collections and their status, notes and the budget. <b>Personal:</b> your Wishlist and your collector profile. The app works without internet and catches up when you're back online.</p></div></div>
+    </section>
+  </div>
+
+  <!-- ================= PART 3 ================= -->
+  <div class="part">
+    <div class="parthead"><span class="num">3</span><div><h2>A tour of the screens</h2><p>What each tab is for. Tap <i>Open it</i> to peek, then come back here.</p></div></div>
+    <section class="sec" id="tour">
+      <div class="tour">
+        <div class="tcard"><div class="tt"><span class="ic">🏠</span><h4>Dashboard</h4></div>
+          <p>Your home page and the big picture.</p>
+          <ul><li>Counts: bottles on the shelf, wishlist, collections</li><li><b>Next targets</b>: what's missing from the collections you're working on</li><li>Every collection, with search and filters</li></ul>
+          <a class="btn" href="/#/">Open it ↗</a></div>
+        <div class="tcard"><div class="tt"><span class="ic">🔎</span><h4>Bottles</h4></div>
+          <p>Find any bottle and decide whether to buy it.</p>
+          <ul><li>One search box that forgives spelling mistakes</li><li>Barcode and label scanner</li><li>A full list to browse when the box is empty</li></ul>
+          <a class="btn" href="/#/bottles">Open it ↗</a></div>
+        <div class="tcard"><div class="tt"><span class="ic">🗄️</span><h4>Shelf</h4></div>
+          <p>Every real bottle you own, one record each.</p>
+          <ul><li>Sealed, open, or left the shelf</li><li>Photos of the label and receipt</li><li>Insights, Claude's reviews, and <b>Scan my collection</b></li></ul>
+          <a class="btn" href="/#/shelf">Open it ↗</a></div>
+        <div class="tcard"><div class="tt"><span class="ic">⭐</span><h4>Wishlist</h4></div>
+          <p>What you're hunting for, most important first.</p>
+          <ul><li>Priority and the most you'll pay</li><li>Show only bottles for active collections</li><li>Export to a spreadsheet</li></ul>
+          <a class="btn" href="/#/wishlist">Open it ↗</a></div>
+        <div class="tcard"><div class="tt"><span class="ic">⚙️</span><h4>Settings</h4></div>
+          <p>Make the app yours, and keep it safe.</p>
+          <ul><li>Your collector profile (your tastes)</li><li>Yearly budget</li><li>Backups, hidden collections, erase</li></ul>
+          <a class="btn" href="/#/settings">Open it ↗</a></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ================= PART 4 ================= -->
+  <div class="part">
+    <div class="parthead"><span class="num">4</span><div><h2>Lessons</h2><p>Do them in order the first time. Tick each one off when you've tried it.</p></div></div>
+
+    <!-- L1 -->
+    <article class="lesson" id="l1">
+      <header><span class="ln">1</span><div><h3>Have and Want</h3><p class="why">The two buttons you'll tap most.</p></div><span class="time">2 min</span></header>
+      <div class="body">
+        <div>
+          <p>Next to almost every bottle in the app are two buttons: <span class="ui">Have</span> and <span class="ui">Want</span>.</p>
+          <ol class="steps">
+            <li>Go to <span class="ui tab">Dashboard</span> and tap the name of any collection, for example one marked <i>Core families</i>.</li>
+            <li>Find a bottle you own. Tap <span class="ui" style="border-color:var(--green);color:var(--green)">Have</span>. It turns green and a record for it is added to your <b>Shelf</b>.</li>
+            <li>Find a bottle you'd like. Tap <span class="ui" style="border-color:var(--amber);color:var(--amber)">Want</span>. It turns amber and appears on your <b>Wishlist</b>.</li>
+            <li>Tap <span class="ui">Details</span> on a wanted bottle to set its <b>priority</b> and the <b>most you'd pay</b> for it.</li>
+          </ol>
+          <div class="note tip"><span class="ni">✓</span><div><b class="t">Tip</b><p>When you buy a bottle you wanted, just tap <span class="ui">Have</span>. It comes off your Wishlist by itself. Tapping <span class="ui">Have</span> again later takes you to its Shelf record.</p></div></div>
+        </div>
+        <div>
+          <div class="phone" aria-hidden="true"><div class="screen"><div class="notch"><i></i></div>
+            <div class="m-top"><span class="lg"></span><b>Collection</b><span class="chipm">Synced</span><span class="q">?</span></div>
+            <div class="m-body">
+              <div class="m-muted">← Dashboard</div><div class="m-h">Weller family</div>
+              <div class="m-card"><div class="m-row"><b style="font-size:10px">Main set</b><span class="m-sp"></span><span class="m-muted">2 of 5</span></div><div class="m-bar"><i style="width:40%"></i></div></div>
+              <div class="m-card m-row"><div><b>Weller Special Reserve</b><div class="m-muted">Buffalo Trace · 90 proof</div></div><span class="m-sp"></span><span class="m-btn on-own">Have</span><span class="m-btn">Want</span></div>
+              <div class="m-card m-row"><div><b>Weller Antique 107</b><div class="m-muted">Buffalo Trace · 107 proof</div></div><span class="m-sp"></span><span class="m-btn on-own">Have</span><span class="m-btn">Want</span></div>
+              <div class="m-card m-row"><div><b>Weller 12 Year</b><div class="m-muted">Buffalo Trace · 90 proof</div></div><span class="m-sp"></span><span class="m-btn">Have</span><span class="m-btn on-want">Want</span></div>
+              <div class="m-card m-row"><div><b>Weller Full Proof</b><div class="m-muted">Buffalo Trace · 114 proof</div></div><span class="m-sp"></span><span class="m-btn">Have</span><span class="m-btn">Want</span></div>
+            </div>
+            <div class="m-nav"><span class="on"><i></i>Dashboard</span><span><i></i>Bottles</span><span><i></i>Shelf</span><span><i></i>Wishlist</span><span><i></i>Settings</span></div>
+          </div></div>
+          <p class="cap">Green = you have it · amber = you want it</p>
+        </div>
+      </div>
+      <footer><label class="done-toggle"><input type="checkbox" data-done="l1"> I've tried this</label><span class="sp"></span><a class="btn" href="/#/">Try it in the app ↗</a></footer>
+    </article>
+
+    <!-- L2 -->
+    <article class="lesson" id="l2">
+      <header><span class="ln">2</span><div><h3>Pick a collection to work on</h3><p class="why">Tell the app what you're aiming for, so it can advise you.</p></div><span class="time">3 min</span></header>
+      <div class="body wide">
+        <div>
+          <p>A <b>collection</b> is a set of bottles that belong together. Each one has one or more <b>goals</b> (the first goal is the main one) and a progress bar for each.</p>
+          <ol class="steps">
+            <li>On the <span class="ui tab">Dashboard</span>, scroll to <b>All collections</b>. Use the buttons (<i>Core families</i>, <i>Annual &amp; limited</i>…) or the search box to narrow the list.</li>
+            <li>Open a collection that appeals to you and read its summary, <b>Completion rule</b> and <b>Tip</b>.</li>
+            <li>Change <b>Status</b> (near the top) to <span class="ui">Active</span>.</li>
+            <li>Go back to the Dashboard. Under <b>Next targets in active collections</b> you'll see exactly which bottles you're missing.</li>
+          </ol>
+          <table class="simple" style="margin-top:1rem">
+            <thead><tr><th>Status</th><th>Means</th></tr></thead>
+            <tbody>
+              <tr><td><span class="ui" style="color:var(--green)">Active</span></td><td>You're spending money on it and looking for the missing bottles. The buy-or-pass advice is measured against these.</td></tr>
+              <tr><td><span class="ui">Watch</span></td><td>You're keeping an eye on new releases, but not buying yet.</td></tr>
+              <tr><td><span class="ui">Complete</span></td><td>You own everything in it.</td></tr>
+              <tr><td><span class="ui">Paused</span> / <span class="ui">Archive</span></td><td>On hold, or no longer collecting it.</td></tr>
+            </tbody>
+          </table>
+          <div class="note know"><span class="ni">i</span><div><b class="t">Good to know</b><p>The Handbook suggests no more than <b>three to five</b> active collections at a time. The Dashboard will gently remind you if you go over.</p></div></div>
+        </div>
+      </div>
+      <footer><label class="done-toggle"><input type="checkbox" data-done="l2"> I've tried this</label><span class="sp"></span><a class="btn" href="/#/">Try it in the app ↗</a></footer>
+    </article>
+
+    <!-- L3 -->
+    <article class="lesson" id="l3">
+      <header><span class="ln">3</span><div><h3>Look up a bottle in a store</h3><p class="why">The moment the app was built for.</p></div><span class="time">3 min</span></header>
+      <div class="body">
+        <div>
+          <ol class="steps">
+            <li>Tap <span class="ui tab">Bottles</span>.</li>
+            <li>Type a few letters of the name on the bottle. Suggestions appear as you type. Spelling doesn't need to be right (<i>blantons</i>, <i>weler</i>), and nicknames work too (<i>ecbp</i>, <i>owa</i>, <i>pappy 15</i>).</li>
+            <li>Tap the bottle you mean. Its <b>bottle card</b> opens.</li>
+            <li>Read the <b>bottom line</b> at the top: <span class="vtag b">GRAB IT</span> <span class="vtag m">WORTH A LOOK</span> or <span class="vtag p">PASS</span>.</li>
+            <li>Under <b>Price check</b>, type the price on the shelf tag. The app compares it with the usual price and the most you said you'd pay.</li>
+            <li>If you're signed in, <b>Claude</b> (an AI assistant) checks current prices and releases and writes a short opinion. It takes 10 to 30 seconds. Opening the same bottle again within 7 days is instant.</li>
+          </ol>
+          <div class="note tip"><span class="ni">✓</span><div><b class="t">Tip</b><p>A bottle that completes the main goal of one of your <b>Active</b> collections is always a <span class="vtag b">GRAB IT</span>. One your household already owns is a <span class="vtag p">PASS</span>, so you won't buy a duplicate by mistake.</p></div></div>
+          <p style="color:var(--muted);font-size:.93rem">More on what each part of the card means: <a href="#card">Reading a bottle card</a>.</p>
+        </div>
+        <div>
+          <div class="phone" aria-hidden="true"><div class="screen"><div class="notch"><i></i></div>
+            <div class="m-top"><span class="lg"></span><b>Collection</b><span class="chipm">Synced</span><span class="q">?</span></div>
+            <div class="m-body">
+              <div class="m-search">🔎 <span>eagle ra</span><span class="cur"></span><span class="m-sp"></span><span class="m-btn" style="padding:1px 4px">▥</span></div>
+              <div class="m-sug"><div class="hl"><b>Eagle Rare 10 Year</b><div class="m-muted">Buffalo Trace · 90 proof</div></div><div>Eagle Rare 17 Year<div class="m-muted">Buffalo Trace · BTAC</div></div></div>
+              <div class="m-card">
+                <div class="m-row"><span class="vt m">WORTH A LOOK</span><span class="m-sp"></span><span class="m-muted">Eagle Rare 10</span></div>
+                <div class="m-row" style="margin-top:6px;gap:8px"><div class="ring" style="--v:62"><span>62</span></div><div><b style="font-size:10px">Collectible</b><div class="m-muted">For you: good fit · 90 proof, caramel, vanilla</div></div></div>
+              </div>
+              <div class="m-card"><b style="font-size:10px">Price check</b><div class="m-row" style="margin-top:3px"><span class="m-field" style="flex:1;color:#f3ebdf">$ 49.99</span></div><div class="m-muted" style="margin-top:3px;color:#9fdca3">Close to typical retail. Under your max.</div></div>
+              <div class="m-card"><b style="font-size:10px">What Claude found</b><div class="m-muted" style="margin-top:2px">Steady release, often allocated in Ohio…</div></div>
+            </div>
+            <div class="m-nav"><span><i></i>Dashboard</span><span class="on"><i></i>Bottles</span><span><i></i>Shelf</span><span><i></i>Wishlist</span><span><i></i>Settings</span></div>
+          </div></div>
+          <p class="cap">Type, tap, read the bottom line</p>
+        </div>
+      </div>
+      <footer><label class="done-toggle"><input type="checkbox" data-done="l3"> I've tried this</label><span class="sp"></span><a class="btn" href="/#/bottles">Try it in the app ↗</a></footer>
+    </article>
+
+    <!-- L4 -->
+    <article class="lesson" id="l4">
+      <header><span class="ln">4</span><div><h3>Scan a barcode or a label</h3><p class="why">Point your camera instead of typing.</p></div><span class="time">3 min</span></header>
+      <div class="body">
+        <div>
+          <p><b>Barcode</b> (fast and free):</p>
+          <ol class="steps">
+            <li>On <span class="ui tab">Bottles</span>, tap the <b>barcode button</b> inside the search box. Allow the camera if your phone asks.</li>
+            <li>Make sure <span class="ui">Barcode</span> is selected, then hold the phone about a hand's width from the barcode on the bottle.</li>
+            <li>If someone has scanned this barcode before, the bottle opens straight away. If not, the app shows its best guesses. <b>Tap the right bottle once</b> and the barcode is remembered for everyone.</li>
+          </ol>
+          <p style="margin-top:1rem"><b>Front label</b> (when there's no barcode, or for a store pick):</p>
+          <ol class="steps">
+            <li>In the scanner, switch to <span class="ui">Front label</span>.</li>
+            <li>Fill the tall box with the label and tap <span class="ui amber">Take photo</span>.</li>
+            <li>Claude reads the brand, proof, age, batch and any store-pick sticker. If part of the label wraps around the bottle, the app asks for a side photo.</li>
+            <li>Tap the matching bottle, or <span class="ui">Add it as a new bottle</span> if it isn't known yet.</li>
+          </ol>
+          <div class="note tip"><span class="ni">✓</span><div><b class="t">Tips for a good scan</b><p>Dim store? Tap <span class="ui">Light</span>. Sideways barcodes are fine. If it won't read, take a photo of the barcode instead, or type the number and tap <span class="ui">Look up</span>.</p></div></div>
+          <div class="note know"><span class="ni">i</span><div><b class="t">Good to know</b><p>A barcode tells you <i>which</i> bottle, not which batch or year. Each label photo uses one of your daily Claude lookups; barcodes don't.</p></div></div>
+        </div>
+        <div>
+          <div class="phone" aria-hidden="true"><div class="screen"><div class="notch"><i></i></div>
+            <div class="m-body">
+              <div class="m-row"><b style="font:600 12px var(--serif)">Scan</b><span class="m-sp"></span><span class="m-btn">✕</span></div>
+              <div class="m-seg"><span class="on">Barcode</span><span>Front label</span></div>
+              <div class="m-cam"><div class="bars"></div><div class="frame"></div></div>
+              <div class="m-row"><span class="m-btn">💡 Light</span><span class="m-sp"></span><span class="m-btn">Take photo</span></div>
+              <div class="m-row"><span class="m-field" style="flex:1">or type the number</span><span class="m-btn">Look up</span></div>
+            </div>
+          </div></div>
+          <p class="cap">The scanner</p>
+        </div>
+      </div>
+      <footer><label class="done-toggle"><input type="checkbox" data-done="l4"> I've tried this</label><span class="sp"></span><a class="btn" href="/#/bottles">Try it in the app ↗</a></footer>
+    </article>
+
+    <!-- L5 -->
+    <article class="lesson" id="l5">
+      <header><span class="ln">5</span><div><h3>Your collector profile</h3><p class="why">So "For you" and Claude's advice fit your taste, not someone else's.</p></div><span class="time">3 min</span></header>
+      <div class="body wide">
+        <div>
+          <ol class="steps">
+            <li>Tap <span class="ui tab">Settings</span> and find <b>My collector profile</b>.</li>
+            <li>Answer what you can. There are no wrong answers and you can skip anything:
+              <div class="grid2" style="margin-top:.6rem;gap:.5rem">
+                <div class="card" style="margin:0;padding:.6rem .8rem"><b>What kind of collector are you?</b><br><span style="color:var(--muted);font-size:.9rem">For example, "collect and display" or "drink what I buy".</span></div>
+                <div class="card" style="margin:0;padding:.6rem .8rem"><b>Proof I enjoy</b><br><span style="color:var(--muted);font-size:.9rem">Lower proof feels gentler; higher proof has more heat.</span></div>
+                <div class="card" style="margin:0;padding:.6rem .8rem"><b>Flavours I like / avoid</b><br><span style="color:var(--muted);font-size:.9rem">Caramel, vanilla, oak, fruit, spice…</span></div>
+                <div class="card" style="margin:0;padding:.6rem .8rem"><b>Most I usually spend on one bottle</b><br><span style="color:var(--muted);font-size:.9rem">Keeps the advice within your budget.</span></div>
+              </div></li>
+            <li>Also helpful: <b>Styles I prefer</b>, <b>Producers I focus on</b>, <b>State I usually shop in</b> (prices and availability vary by state) and <b>Anything else Claude should know</b>.</li>
+            <li>Changes save as you go. Your profile is personal; your housemates have their own.</li>
+          </ol>
+          <div class="note tip"><span class="ni">✓</span><div><b class="t">Tip</b><p>Prefer Claude to wait until you ask? Turn off automatic analysis in your profile. A bottle card will then show an <span class="ui">Ask Claude about this bottle</span> button instead.</p></div></div>
+        </div>
+      </div>
+      <footer><label class="done-toggle"><input type="checkbox" data-done="l5"> I've tried this</label><span class="sp"></span><a class="btn" href="/#/settings">Try it in the app ↗</a></footer>
+    </article>
+
+    <!-- L6 -->
+    <article class="lesson" id="l6">
+      <header><span class="ln">6</span><div><h3>Scan my collection</h3><p class="why">Log the bottles you already own, quickly, one scan after another.</p></div><span class="time">5 min</span></header>
+      <div class="body">
+        <div>
+          <p>Use this on the day you go through your cabinet. It adds bottles straight to your Shelf with <b>no</b> buy-or-pass advice, because you already own them.</p>
+          <ol class="steps">
+            <li>Tap <span class="ui tab">Shelf</span>, then <span class="ui">Scan my collection</span>.</li>
+            <li>Choose <b>where these bottles are kept</b> (for example "Basement cabinet"). You only do this once per batch.</li>
+            <li>Tap <span class="ui amber">Scan a bottle</span> and scan its barcode. It's added, and the scanner is ready for the next one: tap <span class="ui">Scan next bottle</span>.</li>
+            <li>Barcode not known? Tap <span class="ui">Try a label photo</span>, or search for it by name. Can't sort it out now? <span class="ui">Skip this bottle</span>.</li>
+            <li>If that kind of bottle is already on your Shelf, the app asks: <span class="ui">That bottle</span> (the same one, just checking it off) or <span class="ui">Another bottle</span> (you have a second one).</li>
+            <li>Made a mistake? Each scan in the list has <span class="ui">Undo</span>.</li>
+          </ol>
+          <div class="note tip"><span class="ni">✓</span><div><b class="t">Tip</b><p>Do one cabinet or shelf at a time, changing the location between batches. Later you can filter the Shelf by location to find any bottle.</p></div></div>
+        </div>
+        <div>
+          <div class="phone" aria-hidden="true"><div class="screen"><div class="notch"><i></i></div>
+            <div class="m-top"><span class="lg"></span><b>Collection</b><span class="chipm">Synced</span><span class="q">?</span></div>
+            <div class="m-body">
+              <div class="m-muted">← Shelf</div><div class="m-h">Scan my collection</div>
+              <div class="m-label">Location for this batch</div><div class="m-field" style="color:#f3ebdf">Basement cabinet ▾</div>
+              <div class="m-btn amb" style="text-align:center;padding:6px;font-size:10px">Scan next bottle</div>
+              <div class="m-muted" style="margin-top:2px">This session · 3 added</div>
+              <div class="m-card m-row"><span style="color:#7cc680">✓</span><b>Blanton's Original</b><span class="m-sp"></span><span class="m-muted" style="color:#e8a838">Undo</span></div>
+              <div class="m-card m-row"><span style="color:#7cc680">✓</span><b>Four Roses Single Barrel</b><span class="m-sp"></span><span class="m-muted" style="color:#e8a838">Undo</span></div>
+              <div class="m-card m-row"><span style="color:#7cc680">✓</span><b>Old Forester 1920</b><span class="m-sp"></span><span class="m-muted" style="color:#e8a838">Undo</span></div>
+            </div>
+            <div class="m-nav"><span><i></i>Dashboard</span><span><i></i>Bottles</span><span class="on"><i></i>Shelf</span><span><i></i>Wishlist</span><span><i></i>Settings</span></div>
+          </div></div>
+          <p class="cap">Scan, scan, scan</p>
+        </div>
+      </div>
+      <footer><label class="done-toggle"><input type="checkbox" data-done="l6"> I've tried this</label><span class="sp"></span><a class="btn" href="/#/shelf/scan">Try it in the app ↗</a></footer>
+    </article>
+
+    <!-- L7 -->
+    <article class="lesson" id="l7">
+      <header><span class="ln">7</span><div><h3>Fill in a Shelf record</h3><p class="why">The details that matter for insurance, memories and bragging rights.</p></div><span class="time">3 min</span></header>
+      <div class="body">
+        <div>
+          <ol class="steps">
+            <li>On <span class="ui tab">Shelf</span>, tap any bottle in the list to open its record.</li>
+            <li>Set the <b>Status</b>: <i>Sealed</i>, <i>Open</i> (then add how full it is and when you opened it) or <i>Left the shelf</i>.</li>
+            <li>Fill in what you know. Every box is optional: where it's kept, store pick, barrel, batch, bottle number, laser code, proof, size, date bought, where from, what you paid <b>all-in</b> (with tax), and its <b>replacement value</b>.</li>
+            <li>Add photos: tap to photograph the <b>front label</b> and the <b>receipt</b> (you need to be signed in).</li>
+            <li>Save. Back on the Shelf, use the buttons and menus to filter, group by collection or distillery, and sort.</li>
+          </ol>
+          <div class="note warn"><span class="ni">!</span><div><b class="t">Finished a bottle? Don't delete it</b><p>Set Status to <b>Left the shelf</b> and pick why (Finished, Gifted, Broken, Lost or Other). Its history is kept. <span class="ui">Delete record</span> erases it and its photos for good.</p></div></div>
+          <div class="note know"><span class="ni">i</span><div><b class="t">Good to know</b><p>Replacement value is for insurance records. <span class="ui">Export shelf (CSV)</span> gives you a spreadsheet of everything to keep with your insurance papers.</p></div></div>
+        </div>
+        <div>
+          <div class="phone" aria-hidden="true"><div class="screen"><div class="notch"><i></i></div>
+            <div class="m-body">
+              <div class="m-row"><b style="font:600 12px var(--serif)">Blanton's Original</b><span class="m-sp"></span><span class="m-btn">✕</span></div>
+              <div class="m-row" style="gap:4px"><div style="flex:1"><div class="m-label">Status</div><div class="m-field" style="color:#f3ebdf">Open ▾</div></div><div style="flex:1"><div class="m-label">Fill %</div><div class="m-field" style="color:#f3ebdf">60</div></div></div>
+              <div class="m-label">Location</div><div class="m-field" style="color:#f3ebdf">Basement cabinet</div>
+              <div class="m-row" style="gap:4px"><div style="flex:1"><div class="m-label">Paid all-in</div><div class="m-field" style="color:#f3ebdf">$74</div></div><div style="flex:1"><div class="m-label">Replacement</div><div class="m-field" style="color:#f3ebdf">$110</div></div></div>
+              <div class="m-row" style="gap:4px;margin-top:3px"><div class="m-photo" style="flex:1">📷 Label</div><div class="m-photo" style="flex:1">🧾 Receipt</div></div>
+              <div class="m-row" style="margin-top:4px"><span class="m-btn" style="color:#e6806a">Delete record</span><span class="m-sp"></span><span class="m-btn amb">Save</span></div>
+            </div>
+          </div></div>
+          <p class="cap">A Shelf record</p>
+        </div>
+      </div>
+      <footer><label class="done-toggle"><input type="checkbox" data-done="l7"> I've tried this</label><span class="sp"></span><a class="btn" href="/#/shelf">Try it in the app ↗</a></footer>
+    </article>
+
+    <!-- L8 -->
+    <article class="lesson" id="l8">
+      <header><span class="ln">8</span><div><h3>Make a collection your own</h3><p class="why">The Handbook is a starting point. Change anything.</p></div><span class="time">3 min</span></header>
+      <div class="body wide">
+        <div class="grid2">
+          <div><b>Change an existing collection</b>
+            <ol class="steps" style="margin-top:.7rem">
+              <li>Open the collection and tap <span class="ui">Edit collection</span> (near the bottom).</li>
+              <li>Rename it, change its notes or completion rule, and add, rename or delete goals.</li>
+              <li>On any bottle, <span class="ui">Edit</span> changes its role or which goals it counts toward.</li>
+              <li><span class="ui amber">+ Add bottle</span> adds one from the catalog; <span class="ui">New bottle</span> creates one that isn't listed.</li>
+            </ol></div>
+          <div><b>Start your own</b>
+            <ol class="steps" style="margin-top:.7rem">
+              <li>On the <span class="ui tab">Dashboard</span>, tap <span class="ui amber">+ New collection</span>.</li>
+              <li>Name it ("Kentucky distillery trip", "Bottles from our wedding year"…).</li>
+              <li>Add bottles to it. It shows up under the <i>Yours</i> filter.</li>
+            </ol></div>
+        </div>
+        <div class="note know" style="margin-top:1rem"><span class="ni">i</span><div><b class="t">Changed your mind?</b><p><span class="ui">Hide collection</span> tucks away a Handbook collection you don't care about; bring it back from <span class="ui tab">Settings</span> &gt; <b>Hidden collections</b>. <span class="ui">Reset to Handbook</span> (inside Edit collection) undoes your changes. Your own collections can be deleted.</p></div></div>
+      </div>
+      <footer><label class="done-toggle"><input type="checkbox" data-done="l8"> I've tried this</label><span class="sp"></span><a class="btn" href="/#/">Try it in the app ↗</a></footer>
+    </article>
+
+    <!-- L9 -->
+    <article class="lesson" id="l9">
+      <header><span class="ln">9</span><div><h3>Insights and Claude's reviews</h3><p class="why">The fun part: see your collection in new ways.</p></div><span class="time">2 min</span></header>
+      <div class="body wide">
+        <div>
+          <ol class="steps">
+            <li>On <span class="ui tab">Shelf</span>, tap the <b>insights card</b> at the top.</li>
+            <li>Browse what it found: your <b>unicorns</b> (very hard to find), trophy case, how rare your shelf is, who made your bottles, the proof ladder, ages, styles, flavours, sets in progress, doubles and gaps.</li>
+            <li><b>Tap any bar</b> to see the bottles behind it.</li>
+            <li>Tap <span class="ui amber">Review my shelf</span> for Claude's written review of the whole shelf. It's saved, so you can read it again later.</li>
+            <li><span class="ui">Claude's reviews</span> (on the Shelf) lists every review Claude has written for your household.</li>
+          </ol>
+          <div class="grid4" style="margin-top:1rem">
+            <div class="idea" style="--c:var(--uni);text-align:center"><b style="font-size:1.8rem;color:var(--uni)">3</b><p>unicorns</p></div>
+            <div class="idea" style="text-align:center"><b style="font-size:1.8rem;color:var(--amber)">12</b><p>distilleries</p></div>
+            <div class="idea" style="--c:var(--green);text-align:center"><b style="font-size:1.8rem;color:var(--green)">90–107</b><p>proof sweet spot</p></div>
+            <div class="idea" style="--c:var(--blue);text-align:center"><b style="font-size:1.8rem;color:var(--blue)">2</b><p>sets almost done</p></div>
+          </div>
+          <p class="cap">The kind of thing insights shows you</p>
+        </div>
+      </div>
+      <footer><label class="done-toggle"><input type="checkbox" data-done="l9"> I've tried this</label><span class="sp"></span><a class="btn" href="/#/shelf/insights">Try it in the app ↗</a></footer>
+    </article>
+
+    <!-- L10 -->
+    <article class="lesson" id="l10">
+      <header><span class="ln">10</span><div><h3>Keep a backup</h3><p class="why">Peace of mind in thirty seconds.</p></div><span class="time">1 min</span></header>
+      <div class="body wide">
+        <div>
+          <ol class="steps">
+            <li>Tap <span class="ui tab">Settings</span> and find <b>Back up / move your data</b>.</li>
+            <li>Tap <span class="ui amber">Export backup (JSON)</span>. A file downloads. Keep it somewhere safe, like your email or cloud storage.</li>
+            <li>To restore, or to move to a new device, tap <span class="ui">Import backup</span> and choose that file.</li>
+          </ol>
+          <div class="note know"><span class="ni">i</span><div><b class="t">Signed in?</b><p>Your data is already saved online, so a lost phone loses nothing. An exported file is still a good extra copy that you control. <b>Not signed in?</b> Then your data lives only in this browser, so export now and then.</p></div></div>
+          <div class="note warn"><span class="ni">!</span><div><b class="t">Careful</b><p><span class="ui">Erase my data</span> in Settings clears everything in this browser. If you're signed in, signing in again brings it back; if you're not, it's gone unless you have a backup file.</p></div></div>
+        </div>
+      </div>
+      <footer><label class="done-toggle"><input type="checkbox" data-done="l10"> I've tried this</label><span class="sp"></span><a class="btn" href="/#/settings">Try it in the app ↗</a></footer>
+    </article>
+  </div>
+
+  <!-- ================= PART 5 ================= -->
+  <div class="part">
+    <div class="parthead"><span class="num">5</span><div><h2>Reference</h2><p>Come back here whenever you need it.</p></div></div>
+
+    <section class="sec" id="card">
+      <h3>Reading a bottle card</h3>
+      <div class="card">
+        <p style="margin-top:0"><b>The bottom line</b>: one quick answer, measured against your Active collections and what your household already owns.</p>
+        <p><span class="vtag b">GRAB IT</span> buy it if the price is fair &nbsp; <span class="vtag m">WORTH A LOOK</span> could be good, depends on price and taste &nbsp; <span class="vtag p">PASS</span> not for you right now (or you already own it)</p>
+      </div>
+      <div class="card">
+        <p style="margin-top:0"><b>Collectability</b>: a score from 0 to 100 for how much a <i>typical</i> collector would prize this bottle.</p>
+        <div class="bands">
+          <div style="background:color-mix(in srgb,var(--muted) 12%,var(--card))"><b>0–29</b>Everyday pour</div>
+          <div style="background:color-mix(in srgb,var(--blue) 14%,var(--card))"><b>30–49</b>Worth a look</div>
+          <div style="background:color-mix(in srgb,var(--green) 14%,var(--card))"><b>50–69</b>Collectible</div>
+          <div style="background:color-mix(in srgb,var(--amber) 18%,var(--card))"><b>70–84</b>Highly collectible</div>
+          <div style="background:color-mix(in srgb,var(--uni) 20%,var(--card))"><b>85–100</b>Trophy</div>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="card" style="margin:0"><b>For you</b><p style="color:var(--muted);margin-bottom:0">How well it matches <i>your</i> collector profile: proof, flavours, styles, producers and budget.</p></div>
+        <div class="card" style="margin:0"><b>Price check</b><p style="color:var(--muted);margin-bottom:0">Type the shelf price. You'll see whether it's fair compared with typical retail and the most you said you'd pay.</p></div>
+        <div class="card" style="margin:0"><b>Your collections</b><p style="color:var(--muted);margin-bottom:0">Which of your collections it belongs to, and which goal it would fill.</p></div>
+        <div class="card" style="margin:0"><b>What Claude found</b><p style="color:var(--muted);margin-bottom:0">Claude's live research: current releases, availability and prices. Past reviews are listed under it.</p></div>
+      </div>
+    </section>
+
+    <section class="sec" id="glossary">
+      <h3>Glossary</h3>
+      <p>Bourbon words and app words, in plain English.</p>
+      <input class="gsearch" id="gq" type="search" placeholder="Filter the glossary…" aria-label="Filter the glossary">
+      <dl class="gloss" id="gloss">
+        <div><dt>Allocated</dt><dd>A bottle stores get only a few of, often sold by lottery, list or at a markup.</dd></div>
+        <div><dt>All-in price</dt><dd>What you actually paid, including tax and any fees.</dd></div>
+        <div><dt>Barrel proof / cask strength</dt><dd>Bottled straight from the barrel without adding water, so it's stronger.</dd></div>
+        <div><dt>Batch</dt><dd>A group of barrels mixed and bottled together. Batches can taste different.</dd></div>
+        <div><dt>Bottle card</dt><dd>The page for one bottle on the Bottles tab, with the bottom line and all the details.</dd></div>
+        <div><dt>BTAC</dt><dd>Buffalo Trace Antique Collection: five much-hunted bottles released each autumn.</dd></div>
+        <div><dt>Claude</dt><dd>The AI assistant built into the app. It reads labels and researches bottles for you.</dd></div>
+        <div><dt>Collection</dt><dd>A themed set of bottles to work toward, with goals and progress bars.</dd></div>
+        <div><dt>Expression</dt><dd>A specific product from a brand, like "Weller 12 Year" from Weller.</dd></div>
+        <div><dt>Goal</dt><dd>A target inside a collection, such as "the five core bottles". The first goal is the main one.</dd></div>
+        <div><dt>Household</dt><dd>The people who share one Shelf and set of collections.</dd></div>
+        <div><dt>Laser code</dt><dd>A small code etched on the glass that shows when and where it was bottled.</dd></div>
+        <div><dt>Label registry (TTB)</dt><dd>The government's list of every approved American whiskey label. It shows what exists, not what's for sale, and has no prices.</dd></div>
+        <div><dt>Proof</dt><dd>Strength. Proof is twice the alcohol percentage: 100 proof is 50% alcohol.</dd></div>
+        <div><dt>Replacement value</dt><dd>What it would cost to buy the bottle again today. Useful for insurance.</dd></div>
+        <div><dt>Shelf</dt><dd>Your list of real bottles you own, one record per bottle.</dd></div>
+        <div><dt>Single barrel</dt><dd>Every bottle comes from one barrel, so each barrel is a little different.</dd></div>
+        <div><dt>Store pick</dt><dd>A barrel chosen by a particular store or club, usually marked with a sticker.</dd></div>
+        <div><dt>Stopper</dt><dd>A collectible cork top (like Blanton's horse stoppers). Counts toward sets, not as a bottle.</dd></div>
+        <div><dt>Unicorn</dt><dd>A bottle that's very hard to find.</dd></div>
+        <div><dt>Wishlist</dt><dd>Your personal list of bottles you want, with priority and the most you'll pay.</dd></div>
+      </dl>
+    </section>
+
+    <section class="sec" id="faq">
+      <h3>Questions and fixes</h3>
+      <details class="faq"><summary>📷 The camera won't open when I tap scan</summary><div class="a">
+        <p>Your phone needs to allow the camera for this website. When it asks, tap <b>Allow</b>. If you tapped "Don't allow" earlier:</p>
+        <p><b>iPhone:</b> Settings &gt; Safari &gt; Camera &gt; Ask or Allow. <b>Android (Chrome):</b> tap the icon left of the web address &gt; Permissions &gt; Camera &gt; Allow.</p>
+        <p>Still stuck? In the scanner, take a photo of the barcode instead, or type its number and tap <span class="ui">Look up</span>.</p></div></details>
+      <details class="faq"><summary>🔎 I can't find a bottle</summary><div class="a">
+        <p>Try fewer letters, or a different part of the name (the brand alone, say). Scanning the barcode or the label often works when typing doesn't.</p>
+        <p>If it's truly not there, create it: <span class="ui">Add it as a new bottle</span> from the search results, or <span class="ui">New bottle</span> on the Bottles tab or inside a collection.</p></div></details>
+      <details class="faq"><summary>🔁 The sync button says "Sync problem"</summary><div class="a">
+        <p>Usually it's a weak signal. Your changes are saved on the phone and will upload when you're back online. To nudge it, tap the sync button and then <span class="ui">Sync now</span>.</p></div></details>
+      <details class="faq"><summary>🤖 Claude's analysis isn't showing</summary><div class="a">
+        <p>Claude only works when you're <b>signed in</b> and part of a household (friends can't use it). It runs for the one bottle you open and takes 10 to 30 seconds.</p>
+        <p>Each person has a daily limit of fresh Claude lookups and label photos. When it's used up, you still get the built-in rating, and tomorrow the limit resets.</p></div></details>
+      <details class="faq"><summary>💲 Why doesn't a bottle show a price, proof or age?</summary><div class="a">
+        <p>Bottles from the government label registry only list that the label exists. Once you tap Have, Want or + Collection on one, it becomes your household's own bottle: open <span class="ui">Details</span> to fill in proof, age and so on as you learn them.</p></div></details>
+      <details class="faq"><summary>👥 My spouse's bottles don't show up for me</summary><div class="a">
+        <p>You both need to be signed in and in the <b>same household</b>. Tap the sync button: it should list both of you under <b>Household members</b>. If not, the owner makes a new invite code and the other person taps <span class="ui">Join</span>.</p></div></details>
+      <details class="faq"><summary>📱 I got a new phone</summary><div class="a">
+        <p>Open the site on the new phone and sign in with the same email and password. Everything comes back. Not using an account? Import the backup file you exported (Lesson 10).</p></div></details>
+      <details class="faq"><summary>💸 Can I sell bottles through the app?</summary><div class="a">
+        <p>No. The app has no selling feature (Ohio doesn't allow private resale). Replacement value is there for insurance records.</p></div></details>
+    </section>
+
+    <section class="sec" id="keys">
+      <h3>Keyboard shortcuts (computer)</h3>
+      <table class="simple card" style="padding:0;overflow:hidden">
+        <tbody>
+          <tr><td style="width:7rem"><kbd>F1</kbd></td><td>Open or close the quick help panel</td></tr>
+          <tr><td><kbd>Esc</kbd></td><td>Close any open panel or dialog</td></tr>
+          <tr><td><kbd>Tab</kbd></td><td>Move between buttons and boxes</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <div class="cta">
+      <span style="font-size:2rem">🥃</span>
+      <h2>You're ready</h2>
+      <p style="color:var(--muted);max-width:30rem;margin:0 auto 1.2rem">Open the app, find one bottle you own and tap <b>Have</b>. You'll find this guide again any time under the <b>?</b> button.</p>
+      <a class="btn primary" href="/">Open Collection</a>
+    </div>
+  </div>
+  </main>
+</div>
+<footer class="foot">Collection · collection.fairclouds.com · Starter collections follow <em>The Bourbon Collector's Handbook 2026</em>. Please drink responsibly.</footer>
+
+<script>
+(function () {
+  'use strict';
+  /* hero bottles (same picture as the welcome screen) */
+  function bottle(i, cx, bw, bh, nh, fill, label, d) {
+    var l = cx - bw / 2, r = cx + bw / 2, y0 = 190 - bh, nw = 22, a = cx - nw / 2, b = cx + nw / 2, ny = y0 - 22;
+    var p = 'M' + l + ',190V' + (y0 + 10) + 'Q' + l + ',' + y0 + ' ' + (a - 6) + ',' + (y0 - 8) + 'Q' + a + ',' + (y0 - 14) + ' ' + a + ',' + ny + 'V' + (ny - nh) + 'H' + b + 'V' + ny +
+      'Q' + b + ',' + (y0 - 14) + ' ' + (b + 6) + ',' + (y0 - 8) + 'Q' + r + ',' + y0 + ' ' + r + ',' + (y0 + 10) + 'V190Z';
+    var top = 190 - bh * fill;
+    return '<clipPath id="hc' + i + '"><path d="' + p + '"/></clipPath><g style="--d:' + d + 's">' +
+      '<rect class="liq" x="' + l + '" y="' + top + '" width="' + bw + '" height="' + (190 - top) + '" clip-path="url(#hc' + i + ')"/>' +
+      '<rect class="lab" style="--c:' + label + '" x="' + (l + 8) + '" y="' + (190 - bh * .62) + '" width="' + (bw - 16) + '" height="' + (bh * .3) + '" rx="2"/>' +
+      '<path class="out" d="' + p + '"/><rect class="cap" x="' + (a - 1) + '" y="' + (ny - nh - 11) + '" width="' + (nw + 2) + '" height="13" rx="2.5"/></g>';
+  }
+  document.getElementById('bottles').innerHTML = bottle(0, 118, 60, 112, 30, .86, '#e9dcc0', 0) + bottle(1, 240, 66, 134, 36, .62, '#c9553d', .3) + bottle(2, 362, 58, 100, 26, .34, '#d8c9a8', .6);
+
+  /* contents drawer (phones) */
+  var toc = document.getElementById('toc'), scrim = document.getElementById('scrim'), tb = document.getElementById('tocbtn');
+  function drawer(open) { toc.classList.toggle('open', open); scrim.classList.toggle('open', open); tb.setAttribute('aria-expanded', open ? 'true' : 'false'); }
+  tb.addEventListener('click', function () { drawer(!toc.classList.contains('open')); });
+  scrim.addEventListener('click', function () { drawer(false); });
+  toc.addEventListener('click', function (e) { if (e.target.closest('a')) drawer(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') drawer(false); });
+
+  /* reading progress + highlight the section in view */
+  var bar = document.getElementById('progress'), links = Array.prototype.slice.call(toc.querySelectorAll('a[href^="#"]'));
+  var targets = links.map(function (a) { return document.getElementById(a.getAttribute('href').slice(1)); });
+  function onScroll() {
+    var h = document.documentElement, max = h.scrollHeight - h.clientHeight;
+    bar.style.width = (max > 0 ? (h.scrollTop / max) * 100 : 0) + '%';
+    var cur = 0, y = 120;
+    targets.forEach(function (t, i) { if (t && t.getBoundingClientRect().top < y) cur = i; });
+    links.forEach(function (a, i) { a.classList.toggle('on', i === cur); });
+  }
+  window.addEventListener('scroll', onScroll, { passive: true }); onScroll();
+
+  /* lesson ticks, remembered in this browser */
+  var KEY = 'collection.training.v1', done = {};
+  try { done = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) {}
+  var boxes = Array.prototype.slice.call(document.querySelectorAll('[data-done]'));
+  function paint() {
+    var n = 0;
+    boxes.forEach(function (b) {
+      var id = b.getAttribute('data-done'), on = !!done[id]; b.checked = on; if (on) n++;
+      var art = document.getElementById(id); if (art) art.classList.toggle('is-done', on);
+      var l = toc.querySelector('a[data-l="' + id + '"]'); if (l) l.classList.toggle('done', on);
+    });
+    document.getElementById('meterbar').style.width = (n / boxes.length * 100) + '%';
+    document.getElementById('metertxt').textContent = n === boxes.length ? 'All ' + n + ' lessons done. Nicely done!' : n + ' of ' + boxes.length + ' lessons done';
+  }
+  boxes.forEach(function (b) {
+    b.addEventListener('change', function () {
+      done[b.getAttribute('data-done')] = b.checked;
+      try { localStorage.setItem(KEY, JSON.stringify(done)); } catch (e) {}
+      paint();
+    });
+  });
+  paint();
+
+  /* glossary filter */
+  var gq = document.getElementById('gq'), items = Array.prototype.slice.call(document.querySelectorAll('#gloss > div'));
+  gq.addEventListener('input', function () {
+    var q = gq.value.trim().toLowerCase();
+    items.forEach(function (d) { d.hidden = q && d.textContent.toLowerCase().indexOf(q) < 0; });
+  });
+})();
+</script>
+</body>
+</html>

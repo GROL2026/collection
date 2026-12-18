@@ -77,14 +77,45 @@ function csvRows(list) {
   });
   return rows.map(function (row) { return row.map(function (v) { return '"' + String(v).replace(/"/g, '""') + '"'; }).join(','); }).join('\r\n');
 }
-if (typeof module === 'object' && module.exports) module.exports = { GONE: GONE, STATES: STATES, records: records, fromLegacy: fromLegacy, migrate: migrate, summary: summary, matches: matches, csvRows: csvRows };
+/* Group the (already sorted) list for display.
+   mode 'coll': by collection; a bottle in several collections shows under each; Active collections first,
+   then by how many shelf bottles each holds; bottles in no collection last.
+   mode 'maker': by distillery / producer, biggest first, unknown last. Anything else: one group. */
+var GROUP_RANK = { Active: 0 };
+function groupList(list, mode, info) {
+  info = info || {};
+  if (mode === 'coll') {
+    var colls = info.colls || [], inAny = {};
+    var out = colls.map(function (c) {
+      var items = list.filter(function (r) { return c.ids.indexOf(r.e) >= 0; });
+      items.forEach(function (r) { inAny[r.id] = 1; });
+      return { key: c.id, name: c.name, status: c.status || '', items: items };
+    }).filter(function (g) { return g.items.length; });
+    out.sort(function (a, b) {
+      var ra = a.status in GROUP_RANK ? GROUP_RANK[a.status] : 1, rb = b.status in GROUP_RANK ? GROUP_RANK[b.status] : 1;
+      return ra - rb || b.items.length - a.items.length || a.name.localeCompare(b.name);
+    });
+    var none = list.filter(function (r) { return !inAny[r.id]; });
+    if (none.length) out.push({ key: '', name: 'Not in any collection', status: '', items: none });
+    return out;
+  }
+  if (mode === 'maker') {
+    var by = {}, keys = [];
+    list.forEach(function (r) { var k = (info.makerOf && info.makerOf(r.e)) || ''; if (!by[k]) { by[k] = []; keys.push(k); } by[k].push(r); });
+    return keys.map(function (k) { return { key: k, name: k || 'Producer not known', status: '', items: by[k] }; })
+      .sort(function (a, b) { return (!a.key) - (!b.key) || b.items.length - a.items.length || a.name.localeCompare(b.name); });
+  }
+  return [{ key: '', name: '', status: '', items: list }];
+}
+
+if (typeof module === 'object' && module.exports) module.exports = { GONE: GONE, STATES: STATES, records: records, fromLegacy: fromLegacy, migrate: migrate, summary: summary, matches: matches, csvRows: csvRows, groupList: groupList };
 if (typeof window === 'undefined') return;
 
 /* ---------- app ---------- */
 var A = window.CollectionApp;
 if (!A) return;
 var esc = A.esc, money = A.money;
-var V = { q: '', st: 'on', loc: '', sort: 'name' };
+var V = { q: '', st: 'on', loc: '', sort: 'name', group: (function () { try { return localStorage.getItem('collection.shelf.group') || ''; } catch (e) { return ''; } })() };
 function SY() { return window.CollectionSync; }
 function readOnly() { var s = SY(); return !!(s && s.signedIn() && !s.photos.can()); }
 function myName() { var s = SY(); return (s && s.myName && s.myName()) || ''; }
@@ -193,6 +224,7 @@ function viewShelf(p) {
   h += chips([['on', 'On the shelf'], ['sealed', 'Sealed'], ['open', 'Open'], ['gone', 'Left the shelf'], ['all', 'All']], V.st);
   var locs = Object.keys(all.reduce(function (o, r) { if (r.loc) o[r.loc] = 1; return o; }, {})).sort();
   h += '<div class="row small"><label style="margin:0">Location <select id="shloc"><option value="">Any</option>' + locs.map(function (l) { return '<option' + (l === V.loc ? ' selected' : '') + '>' + esc(l) + '</option>'; }).join('') + '</select></label>' +
+    '<label style="margin:0">Group <select id="shgroup">' + [['', 'None'], ['coll', 'Collection'], ['maker', 'Distillery']].map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === V.group ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></label>' +
     '<label style="margin:0">Sort <select id="shsort">' + [['name', 'Name'], ['newest', 'Newest'], ['loc', 'Location'], ['value', 'Value']].map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === V.sort ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></label></div>';
   h += '<div id="shlist">' + listHtml(e) + '</div>';
   return h;
@@ -201,8 +233,27 @@ function listHtml(e) {
   var all = records(shelf()), list = sortList(all.filter(function (r) { return matches(r, { e: e, st: V.st, loc: V.loc, q: V.q }); }));
   if (!all.length) return '<div class="empty" style="margin-top:1rem">No bottles yet. Tap <b>Have</b> on any bottle, or <b>+ Add bottle</b> above.</div>';
   if (!list.length) return '<div class="empty" style="margin-top:1rem">Nothing matches.' + (V.st !== 'all' ? ' Try <b>All</b>.' : '') + '</div>';
-  return '<p class="muted small">' + list.length + ' shown</p>' + list.map(rowHtml).join('');
+  if (!V.group) return '<p class="muted small">' + list.length + ' shown</p>' + list.map(rowHtml).join('');
+  var ci = collInfo(), cmap = {}; ci.forEach(function (c) { cmap[c.id] = c; });
+  var gs = groupList(list, V.group, { colls: ci, makerOf: makerOf });
+  return '<p class="muted small">' + list.length + ' shown in ' + gs.length + ' group' + (gs.length === 1 ? '' : 's') + (V.group === 'coll' ? '. A bottle in more than one collection shows under each.' : '') + '</p>' +
+    gs.map(function (g) {
+      var head = esc(g.name), sub = g.items.length + ' on the shelf';
+      if (V.group === 'coll' && g.key) {
+        var goal = cmap[g.key] && cmap[g.key].goal;
+        head = '<a href="#/c/' + esc(encodeURIComponent(g.key)) + '">' + esc(g.name) + '</a>' + (g.status ? ' <span class="tag' + (g.status === 'Active' ? ' good' : '') + '">' + esc(g.status) + '</span>' : '');
+        if (goal && goal.ids && goal.ids.length) {
+          var have = goal.ids.filter(function (id) { return A.shelfOf(id).n > 0; }).length;
+          sub += ' \u00b7 ' + esc(goal.label || 'Goal') + ': ' + have + ' of ' + goal.ids.length + (have === goal.ids.length ? ' \u2713' : '');
+        }
+      }
+      return '<details class="shgd" open><summary><span class="shgh">' + head + '</span><span class="muted small">' + sub + '</span></summary>' + g.items.map(rowHtml).join('') + '</details>';
+    }).join('');
 }
+function collInfo() {
+  return A.colls().map(function (c) { return { id: c.id, name: c.name, status: A.status(c), goal: A.goalsOf(c)[0] || null, ids: A.items(c).map(function (i) { return i.bid; }) }; });
+}
+function makerOf(id) { var g = A.guide(id), b = A.bottle(id) || {}; return (g && g.p) || b.producer || b.brand || ''; }
 A.view('shelf', viewShelf);
 
 /* ----- pick a bottle to add ----- */
@@ -354,6 +405,7 @@ document.addEventListener('change', function (ev) {
     if (o) o.hidden = t.value !== 'open'; if (g) g.hidden = t.value !== 'gone';
   } else if (t.id === 'shloc') { V.loc = t.value; paintList(); }
   else if (t.id === 'shsort') { V.sort = t.value; paintList(); }
+  else if (t.id === 'shgroup') { V.group = t.value; try { localStorage.setItem('collection.shelf.group', V.group); } catch (e) {} paintList(); }
   else if (t.dataset && t.dataset.shph && t.files && t.files[0]) setPhoto(t.dataset.sid, t.dataset.shph, t.files[0]);
 });
 document.addEventListener('input', function (ev) {

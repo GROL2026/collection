@@ -445,3 +445,11 @@ button.big{min-height:50px;font-weight:700;font-size:1.05rem;padding:.55rem 1.2r
 .rvn b{font:600 1rem var(--serif)}.rvn span{font-size:.86rem;line-height:1.35}.rvn small{color:var(--amber);font-size:.75rem}
 .rvfun{margin:.8rem 0 .2rem;padding:.6rem .8rem;border-left:3px solid var(--amber);background:var(--card2);font-style:italic}
 .rvfoot{margin-top:.8rem;padding-top:.5rem;border-top:1px solid var(--line)}
+
+/* shelf list grouped by collection or distillery */
+.shgd{margin:.7rem 0 .2rem}
+.shgd>summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:.3rem .7rem;cursor:pointer;list-style:none;padding:.45rem .2rem;border-bottom:1px solid var(--line);margin-bottom:.35rem}
+.shgd>summary::-webkit-details-marker{display:none}
+.shgd>summary::before{content:"\25BE";color:var(--muted);font-size:.8rem}
+.shgd:not([open])>summary::before{content:"\25B8"}
+.shgh{font:600 1.08rem var(--serif)}

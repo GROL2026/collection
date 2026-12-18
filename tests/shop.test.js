@@ -1,0 +1,68 @@
+/* Shop tab: predictive search and the "For you" score. Run: node --test tests/shop.test.js */
+const test = require('node:test');
+const assert = require('node:assert');
+const S = require('../search.js');
+const P = require('../profile.js');
+const guide = require('../data/guide.json').b;
+
+const boost = (g) => 2 + (g.rel === 'core' || g.rel === 'sb' ? 1.5 : 0);
+const L = guide.map((g) => S.entry(g, [g.n, g.br, g.p], g.al, boost(g)));
+const top = (q, n = 1) => S.rank(L, q, { limit: n }).map((r) => r.ref.n);
+
+test('normalises punctuation, accents and year shorthand', () => {
+  assert.strictEqual(S.norm("Blanton's"), 'blantons');
+  assert.strictEqual(S.norm('E.H. Taylor'), 'eh taylor');
+  assert.strictEqual(S.norm('Weller 12yr'), 'weller 12 year');
+  assert.strictEqual(S.norm('US*1'), 'us 1');
+});
+
+test('finds bottles despite typos and missing apostrophes', () => {
+  assert.match(top('weler')[0], /Weller/);
+  assert.match(top('blantons')[0], /Blanton's Original/);
+  assert.match(top('henry mckena')[0], /Henry McKenna/);
+  assert.match(top('stag')[0], /Stagg/);
+});
+
+test('nicknames and shorthand', () => {
+  assert.match(top('owa')[0], /Antique 107/);
+  assert.match(top('ecbp')[0], /Elijah Craig Barrel Proof/);
+  assert.match(top('pappy 15')[0], /Pappy Van Winkle 15/);
+  assert.match(top('kc15')[0], /Knob Creek 15/);
+  assert.match(top('larceny bp')[0], /Larceny Barrel Proof/);
+  assert.ok(top('btac', 8).every((n) => /Stagg|Weller|Eagle Rare 17|Handy|Sazerac 18|Taylor/.test(n)));
+});
+
+test('a typo match does not crowd out an exact one', () => {
+  assert.deepStrictEqual(top('barrell bourbon', 8), ['Barrell Bourbon (batch)']);
+});
+
+test('last word is matched as a prefix while typing', () => {
+  assert.match(top('rare br')[0], /Rare Breed/);
+  assert.match(top('four roses obs', 1)[0], /OBS/);
+});
+
+test('For you score follows the profile', () => {
+  const g = guide.find((x) => x.id === 'weller-special-reserve');
+  const b = { name: g.n, proof: g.pf, producer: g.p };
+  assert.strictEqual(P.fit(P.blank(), b, g), null, 'empty profile gives no score');
+  const likes = Object.assign(P.blank(), { lo: 88, hi: 95, likes: ['caramel', 'vanilla', 'butterscotch'], styles: ['wheated'], type: 'drink' });
+  const hates = Object.assign(P.blank(), { lo: 110, hi: 125, avoids: ['caramel', 'vanilla', 'honey'], styles: ['rye'], type: 'drink' });
+  const f1 = P.fit(likes, b, g), f2 = P.fit(hates, b, g);
+  assert.ok(f1.score >= 75, 'strong match ' + f1.score);
+  assert.ok(f2.score < 45, 'not your style ' + f2.score);
+  assert.ok(f1.pros.some((x) => /in your 88/.test(x)));
+});
+
+test('price over the per-bottle ceiling counts against', () => {
+  const g = guide.find((x) => x.id === 'pvw-15');
+  const p = Object.assign(P.blank(), { ceiling: 150, type: 'drink' });
+  const a = P.fit(p, { name: g.n, proof: g.pf }, g, 140), b = P.fit(p, { name: g.n, proof: g.pf }, g, 1200);
+  assert.ok(b.score < a.score);
+  assert.ok(b.cons.some((x) => /over your \$150/.test(x)));
+});
+
+test('guide data is well formed', () => {
+  const ids = new Set();
+  guide.forEach((g) => { assert.ok(!ids.has(g.id), 'dup ' + g.id); ids.add(g.id); assert.ok(g.sc >= 0 && g.sc <= 100); assert.ok(g.n && g.tk); });
+  assert.ok(guide.length > 300);
+});

@@ -35,11 +35,28 @@ function loadCola(cb) {
     COLA.loading = false; flushCola();
   }).catch(function () { COLA.err = true; COLA.loading = false; try { toast('Could not load the label registry.'); } catch (e) {} flushCola(); });
 }
+/* Shopper's guide (data/guide.json): ~380 well-known expressions with a built-in collectability rating, used by the Shop tab
+   and the Catalog. Entries with a Handbook id just add a rating to that bottle; the rest are copied into the household's own
+   bottles on first use, like registry bottles (adopt). */
+var GUIDE = { list: [], byId: new Map(), bot: new Map(), av: {}, rel: {}, built: '' };
+function setGuide(d) {
+  if (!d || !d.b) return;
+  GUIDE.list = d.b; GUIDE.av = d.av || {}; GUIDE.rel = d.rel || {}; GUIDE.built = d.built || '';
+  GUIDE.byId = new Map(); GUIDE.bot = new Map();
+  d.b.forEach(function (g) {
+    GUIDE.byId.set(g.id, g);
+    if (!g.hb) GUIDE.bot.set(g.id, { id: g.id, brand: g.br, name: g.n, producer: g.p, cat: g.c, proof: g.pf, age: g.age, src: 'guide' });
+  });
+}
+function guideBottle(id) { return GUIDE.bot.get(id) || null; }
 function flushCola() { var f = COLA.cbs; COLA.cbs = []; f.forEach(function (cb) { try { cb(); } catch (e) {} }); }
 function colaReady() { return !!(COLA.list || COLA.err); }
 /* Copy a registry bottle into the household's own bottles the first time it is wanted, owned or added to a collection. */
 function adopt(id) {
-  if (!id || BM.has(id) || !COLA.byId || !COLA.byId.has(id)) return false;
+  if (!id || BM.has(id)) return false;
+  var gb = guideBottle(id);
+  if (gb) { var nb = Object.assign({}, gb, { custom: true }); Object.keys(nb).forEach(function (k) { if (nb[k] == null) delete nb[k]; }); U.customBottles.push(nb); rebuild(); save(); return true; }
+  if (!COLA.byId || !COLA.byId.has(id)) return false;
   var c = COLA.byId.get(id);
   U.customBottles.push({ id: c.id, brand: c.brand, name: c.name, producer: c.brand, cat: c.cat, custom: true, src: 'cola', place: c.place, y1: c.y1, y2: c.y2, labels: c.labels, tid: c.tid });
   rebuild(); save(); return true;
@@ -339,8 +356,9 @@ function catResults() {
     return q.every(function (w) { return hay.indexOf(w) >= 0; });
   }
   var inReg = function (b) { return b.src === 'cola' && COLA.byId && COLA.byId.has(b.id); };
-  var list = Array.from(BM.values()).filter(function (b) { return !inReg(b) && ok(b); })
-    .sort(function (a, b) { return a.name.localeCompare(b.name); });
+  var list = Array.from(BM.values()).filter(function (b) { return !inReg(b) && ok(b); });
+  GUIDE.bot.forEach(function (g) { if (!BM.has(g.id) && ok(g)) list.push(g); });
+  list.sort(function (a, b) { return a.name.localeCompare(b.name); });
   if (CATQ.cola && COLA.list && !CATQ.prod) {
     COLA.list.forEach(function (c) { var b = BM.get(c.id) || c; if (ok(b)) list.push(b); });   /* registry list is pre-sorted; adopted ones keep their place */
   }
@@ -381,10 +399,11 @@ function catList() {
 }
 function viewCatalog() {
   setNav('catalog');
-  var prods = Array.from(new Set(Array.from(BM.values()).map(function (b) { return b.producer; }))).sort();
+  var prods = Array.from(new Set(Array.from(BM.values()).concat(Array.from(GUIDE.bot.values())).map(function (b) { return b.producer; }).filter(Boolean))).sort();
   var cats = Array.from(new Set(Array.from(BM.values()).map(function (b) { return b.cat; }).concat(CATQ.cola ? COLA.cats : []))).sort();
   if (CATQ.cola && !colaReady()) loadCola(function () { if ($('#catlist')) catReady(); });   /* only while loading: catReady() re-renders this view */
-  return '<h1>Catalog</h1><p class="muted">' + BM.size + ' bottles from the Handbook and your own additions' + (CATQ.cola && COLA.list ? ', plus ' + COLA.list.length.toLocaleString() + ' domestic whiskey products from the TTB label registry' : '') + '. Tap <b>Want</b> to put one on the wishlist, <b>+ Coll.</b> to add it to a collection.</p>' +
+  var gx = 0; GUIDE.bot.forEach(function (g) { if (!BM.has(g.id)) gx++; });
+  return '<h1>Catalog</h1><p class="muted">' + (BM.size + gx) + ' bottles from the Handbook, the Shop guide and your own additions' + (CATQ.cola && COLA.list ? ', plus ' + COLA.list.length.toLocaleString() + ' domestic whiskey products from the TTB label registry' : '') + '. Tap <b>Want</b> to put one on the wishlist, <b>+ Coll.</b> to add it to a collection.</p>' +
     '<div class="row"><input id="cq" placeholder="Search name, brand, producer, year" value="' + esc(CATQ.q) + '" style="flex:2;min-width:200px">' +
     '<select id="cprod" style="flex:1;min-width:150px"><option value="">All producers</option>' + prods.map(function (p) { return '<option' + (p === CATQ.prod ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('') + '</select>' +
     '<select id="ccat" style="flex:1;min-width:130px"><option value="">All types</option>' + cats.map(function (p) { return '<option value="' + esc(p) + '"' + (p === CATQ.cat ? ' selected' : '') + '>' + esc(CATS[p] || p) + '</option>'; }).join('') + '</select>' +
@@ -409,7 +428,7 @@ function hiddenCard() {
 function viewSettings() {
   setNav('settings');
   var b = U.budget || 0;
-  return '<h1>Settings</h1>' +
+  return '<h1>Settings</h1>' + SETCARDS.map(function (f) { try { return f(); } catch (e) { return ''; } }).join('') +
     '<div class="card"><h3>Annual discretionary budget</h3><p class="muted small">Set a limit only after household obligations and savings are covered. The handbook\'s illustrative split: 40% core sets and missing labels, 30% premium limited releases, 20% trophy reserve, 10% storage/travel/fees.</p>' +
     '<div class="row"><input id="bud" type="number" min="0" step="50" value="' + (b || '') + '" placeholder="e.g. 2500" style="max-width:160px"><button data-act="save-bud">Save</button></div></div>' +
     hiddenCard() +
@@ -420,10 +439,14 @@ function viewSettings() {
 }
 
 /* ---------- routing ---------- */
+/* other scripts (shop.js, profile.js) add views and Settings cards here */
+var VIEWS = {}, AFTER = [], SETCARDS = [];
 function render() {
   PO = null;
   var y = window.scrollY, h = location.hash.slice(1) || '/', p = h.split('/'), html;
-  if (p[1] === 'c') html = viewColl(decodeURIComponent(p[2] || ''));
+  if (p[1] === 'buy') { location.replace('#/shop' + (p[2] ? '/' + p[2] : '')); return; }
+  if (VIEWS[p[1]]) html = VIEWS[p[1]](p);
+  else if (p[1] === 'c') html = viewColl(decodeURIComponent(p[2] || ''));
   else if (p[1] === 'wishlist') html = viewWish();
   else if (p[1] === 'catalog') html = viewCatalog();
   else if (p[1] === 'settings') html = viewSettings();
@@ -431,12 +454,13 @@ function render() {
   $('#app').innerHTML = html;
   WIN.a = -1; catPaint(true);
   window.scrollTo(0, y); catPaint(true);
+  AFTER.forEach(function (f) { try { f(p); } catch (e) { console.error(e); } });
 }
 window.addEventListener('hashchange', function () { window.scrollTo(0, 0); render(); });
 window.addEventListener('collection:synced', function () {
   var d = $('#dlg'), ae = document.activeElement;
   if ((d && d.open) || (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))) { PO = null; return; }
-  if (/^#\/(buy|settings)/.test(location.hash)) { PO = null; return; }
+  if (/^#\/(buy|shop|settings)/.test(location.hash)) { PO = null; try { window.dispatchEvent(new Event('collection:peers')); } catch (e) {} return; }
   render();
 });
 
@@ -703,7 +727,24 @@ window.CollectionApp = {
   goalsOf: function (c) { return goalsOf(c); },
   status: function (c) { return cstatus(c); },
   bottles: function () { return Array.from(BM.values()); },
-  allBottles: function () { var l = Array.from(BM.values()); if (COLA.list) COLA.list.forEach(function (c) { if (!BM.has(c.id)) l.push(c); }); return l; },
+  allBottles: function () { var l = Array.from(BM.values()); GUIDE.bot.forEach(function (g) { if (!BM.has(g.id)) l.push(g); }); if (COLA.list) COLA.list.forEach(function (c) { if (!BM.has(c.id)) l.push(c); }); return l; },
+  bottle: function (id) { return BM.get(id) || guideBottle(id) || (COLA.byId && COLA.byId.get(id)) || null; },
+  known: function () { var l = Array.from(BM.values()); GUIDE.bot.forEach(function (g) { if (!BM.has(g.id)) l.push(g); }); return l; },
+  cola: function () { return COLA.list || []; },
+  guide: function (id) { return GUIDE.byId.get(id) || null; },
+  guideInfo: function () { return { av: GUIDE.av, rel: GUIDE.rel, n: GUIDE.list.length, built: GUIDE.built }; },
+  state: function (id) { return ds(id); },
+  mine: function (id) { return bs(id); },
+  ownersOf: function (id) { return ownersOf(id); },
+  detail: function (id) { return U.bottles[id] || {}; },
+  inColls: function (id) { var s = INC.get(id); return s ? Array.from(s).map(function (x) { return CM.get(x); }).filter(Boolean) : []; },
+  view: function (name, fn) { VIEWS[name] = fn; },
+  after: function (fn) { AFTER.push(fn); },
+  settingsCard: function (fn) { SETCARDS.push(fn); },
+  render: function () { render(); },
+  save: function () { save(); },
+  toast: function (m) { toast(m); },
+  esc: esc, money: money, CATS: CATS,
   loadCola: loadCola,
   colaReady: colaReady,
   meta: bmeta,
@@ -717,7 +758,8 @@ window.CollectionApp = {
 };
 
 /* ---------- start ---------- */
+var guideP = fetch('data/guide.json?v=20261218a').then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });   /* optional: without it the Shop tab still searches */
 Promise.all([fetch('data/bottles.json'), fetch('data/collections.json')]).then(function (rs) { return Promise.all(rs.map(function (r) { if (!r.ok) throw new Error(r.url); return r.json(); })); })
-  .then(function (d) { CAT.bottles = d[0]; CAT.colls = d[1].collections; CAT.edition = d[1].edition; rebuild(); render(); })
+  .then(function (d) { CAT.bottles = d[0]; CAT.colls = d[1].collections; CAT.edition = d[1].edition; return guideP.then(function (g) { setGuide(g); rebuild(); render(); }); })
   .catch(function (er) { $('#app').innerHTML = '<p>Could not load the catalog data (' + esc(er.message) + '). If you opened index.html from a folder, serve it with a web server instead (see README).</p>'; });
 })();

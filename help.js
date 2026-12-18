@@ -51,7 +51,7 @@
         '<ul class="sp-points">' +
         '<li><b>Collections with goals</b><span>Pick a collection, set its goals, and watch the progress fill in as you add bottles.</span></li>' +
         '<li><b>Have and Want</b><span>A bottle either of you owns counts for both. Your Want list stays your own.</span></li>' +
-        '<li><b>Should I buy?</b><span>Check a bottle against your active collections before you pay for it.</span></li>' +
+        '<li><b>Shop</b><span>In the store? Type a few letters, tap the bottle, and get the bottom line: collectability, fit for you, price and your collections.</span></li>' +
         '<li><b>Yours to change</b><span>The Handbook collections are a starting point. Rename, add, remove or hide anything.</span></li>' +
         '</ul>' +
         '<div class="sp-actions"><button class="sp-go" data-sp="go" autofocus>Get started</button><button class="sp-link" data-sp="help">How it works</button></div>' +
@@ -76,18 +76,19 @@
       '<ul><li>The registry shows what <b>exists</b>, not what is for sale. It has no price, proof or age.</li>' +
       '<li>Tap <b>Have</b>, <b>Want</b> or <b>+ Coll.</b> on a registry bottle and it is copied into your household\'s own bottles. After that it works like any other bottle, and you both see it.</li>' +
       '<li>Open <b>Details</b> on it to add proof, age, year and distillery as you learn them.</li>' +
-      '<li>You can also search the registry from <b>Add bottle</b> inside a collection and from <b>Should I buy?</b>.</li>' +
+      '<li>You can also search the registry from <b>Add bottle</b> inside a collection and from <b>Shop</b>.</li>' +
       '<li>Can\'t find a bottle? Use <b>New bottle</b> to create it.</li></ul>'],
     ['Collections and goals', false,
       '<p>A collection has one or more goals, such as a set to complete. The first goal is the main one. Progress bars show how much of each goal you have.</p>' +
-      '<p>A collection is <b>Active</b> when you are working on it. Active collections are what <b>Should I buy?</b> measures against. You and your household share each collection\'s status.</p>'],
-    ['Should I buy?', false,
-      '<p>Search for a bottle and get a verdict against your collections.</p>' +
-      '<ul><li><span class="vtag b">BUY</span> It fills your main goal in an active collection and nobody in your household owns it.</li>' +
-      '<li><span class="vtag m">MAYBE</span> It is an extra or optional bottle, or its collection is not active.</li>' +
-      '<li><span class="vtag p">PASS</span> It is already owned, fits no collection, or its collection is complete or archived.</li></ul>' +
-      '<p>Type a <b>shelf price</b> (all-in) to compare it with the max you set for that bottle. The price check is shown beside the verdict and never changes it: the verdict is about fit, not price.</p>' +
-      '<p>Set <b>My preferred proof</b> (for example 90 to 95) and each result adds a note saying whether the bottle is above, below or within it. Each person sets their own, kept on that device. If the bottle has no proof on file, type one in the Proof box. Like the price check, the note never changes the verdict.</p>'],
+      '<p>A collection is <b>Active</b> when you are working on it. Active collections are what <b>Shop</b> measures against. You and your household share each collection\'s status.</p>'],
+    ['Shop', false,
+      '<p>Built for standing in a store. Type a few letters of what is on the shelf; suggestions appear as you type. Spelling does not have to be right (<i>weler</i>, <i>blantons</i>) and nicknames work (<i>owa</i>, <i>ecbp</i>, <i>pappy 15</i>, <i>btac</i>, <i>4r obsv</i>). Known bottles come first; matches from the federal label registry follow.</p>' +
+      '<p>Tap a bottle for one card with:</p><ul>' +
+      '<li><span class="vtag b">GRAB IT</span> <span class="vtag m">WORTH A LOOK</span> <span class="vtag p">PASS</span>: the bottom line. A bottle that fills the main goal of an Active collection is always worth grabbing; one your household owns is a pass.</li>' +
+      '<li><b>Collectability</b> (0-100) for a typical collector: everyday pour, worth a look, collectible, highly collectible, trophy.</li>' +
+      '<li><b>For you</b>: how it fits your collector profile (Settings): proof, flavours, styles, producers, budget.</li>' +
+      '<li><b>Price check</b>: type the shelf price to compare it with typical retail and your max.</li></ul>' +
+      '<p><b>Claude\'s live analysis</b> (signed in): when you open a bottle, Claude checks it against your profile and collections, and searches for current releases, availability and prices. It runs only for the bottle you open, takes 10-30 seconds, and the answer is saved for 7 days, so opening it again is instant. Turn off automatic analysis in your profile if you prefer to tap <b>Ask Claude</b>.</p>'],
     ['Edit anything', false,
       '<p>Open a collection and choose <b>Edit collection</b> to change its name, notes, completion rule and goals. Each bottle has an <b>Edit</b> button to change its role or move it between goals, or remove it.</p>' +
       '<p>You can hide a Handbook collection. Restore it from <b>Settings</b>. <b>Reset to Handbook</b> undoes your changes to one collection.</p>'],

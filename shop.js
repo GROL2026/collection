@@ -216,18 +216,29 @@ async function label(data, opts) {
 /* ---- matching a label read to the catalog: only bottles from the brand or producer on the label; "exact" = also the expression ---- */
 var LGEN = { whiskey: 1, whisky: 1, bourbon: 1, rye: 1, straight: 1, kentucky: 1, tennessee: 1, american: 1, distillery: 1, distilling: 1, distillers: 1, distilled: 1, company: 1,
   the: 1, and: 1, of: 1, inc: 1, llc: 1, spirits: 1, brands: 1, brand: 1, blended: 1, finished: 1, cask: 1, casks: 1, edition: 1 };
-function sigw(s, min) { return S.words(s || '').filter(function (w) { return w.length >= (min || 3) && !LGEN[w]; }); }
-function brandOk(b, L) {
+function stem(w) { return w.length > 3 && /s$/.test(w) && !/ss$/.test(w) ? w.slice(0, -1) : w; }   /* years = year, blantons = blanton */
+function sigw(s, min) { return S.words(s || '').filter(function (w) { return w.length >= (min || 3) && !LGEN[w]; }).map(stem); }
+function nums(s) { return S.words(s || '').filter(function (w) { return /^\d+$/.test(w); }); }
+/* same brand: every word of the brand read from the label is in the bottle's name or brand. The producer only counts when no
+   brand was read (a Blanton's label also says Buffalo Trace, but plain Buffalo Trace bourbon is not a match) */
+function brandOk(b, L, byProducer) {
   var bw = sigw(L.brand), pw = sigw(L.producer, 4);
-  if (!bw.length && !pw.length) return true;
-  var hay = S.words([b.name, b.brand, b.producer].join(' '));
-  if (bw.length && bw.every(function (w) { return hay.indexOf(w) >= 0; })) return true;
-  return pw.length > 0 && pw.some(function (w) { return hay.indexOf(w) >= 0; });
+  var hay = S.words([b.name, b.brand, b.producer].join(' ')).map(stem);
+  if (bw.length && !byProducer) return bw.every(function (w) { return hay.indexOf(w) >= 0; });
+  if (!pw.length) return !bw.length;
+  return pw.some(function (w) { return hay.indexOf(w) >= 0; });
 }
+/* the same expression: an age or number on the label must be in the bottle's name, and either every word of the label's
+   expression is in the bottle's name, or (for a curated bottle) every word of the bottle's name is somewhere on the label.
+   The second rule catches taglines read as part of the name ("12 Year The Original Wheated Bourbon" = W.L. Weller 12 Year). */
 function exactOk(b, L) {
-  var nw = sigw(L.name), hay = S.words(b.name);
-  if (L.age) nw = nw.concat(S.words(L.age).filter(function (w) { return /^\d+$/.test(w); }));
-  return nw.length > 0 && nw.every(function (w) { return hay.indexOf(w) >= 0; });
+  var bn = nums(b.name + ' ' + (b.age || '')), ln = nums((L.age || '') + ' ' + (L.name || ''));
+  if (ln.some(function (n) { return bn.indexOf(n) < 0; })) return false;
+  var nw = sigw(L.name), hay = S.words(b.name).map(stem);
+  if (nw.length && nw.every(function (w) { return hay.indexOf(w) >= 0; })) return true;
+  if (b.src === 'cola') return false;
+  var all = [L.brand, L.producer, L.name, L.full_name, L.age, L.other].join(' '), lw = sigw(all), lnum = nums(all), bw = sigw(b.name);
+  return bw.length > 0 && bw.every(function (w) { return lw.indexOf(w) >= 0; }) && bn.every(function (n) { return lnum.indexOf(n) >= 0; });
 }
 var STATES2 = { AL: 'alabama', AZ: 'arizona', CA: 'california', CO: 'colorado', DC: 'district of columbia', FL: 'florida', GA: 'georgia', IL: 'illinois', IN: 'indiana', KY: 'kentucky', MD: 'maryland', MI: 'michigan', MN: 'minnesota', MO: 'missouri', NC: 'north carolina', NY: 'new york', OH: 'ohio', OR: 'oregon', PA: 'pennsylvania', SC: 'south carolina', TN: 'tennessee', TX: 'texas', UT: 'utah', VA: 'virginia', WA: 'washington', WI: 'wisconsin', WV: 'west virginia', WY: 'wyoming' };
 function placeOk(b, L) {
@@ -238,11 +249,18 @@ function placeOk(b, L) {
 function labelCands(q, L) {
   var kn = S.matchTitle(known(), q, { limit: 8 }).map(function (r) { return r.ref; });
   var rl = registry(), reg = rl ? S.matchTitle(rl, q, { limit: 8, fuzzy: false, strict: true }).map(function (r) { return r.ref; }) : [];
-  reg = reg.filter(function (id) { var b = A.bottle(id), gg = b && guideOf(b); return b && !(gg && kn.indexOf(gg.id) >= 0); });
-  var ids = kn.concat(reg).filter(function (id, i, a) { var b = A.bottle(id); return b && a.indexOf(id) === i && brandOk(b, L); });
+  /* a curated bottle and its built-in guide entry are the same bottle: keep one */
+  var gids = kn.map(function (id) { var b = A.bottle(id), gg = b && guideOf(b); return gg && gg.id !== id ? gg.id : null; }).filter(Boolean);
+  kn = kn.filter(function (id) { return gids.indexOf(id) < 0; });
+  reg = reg.filter(function (id) { var b = A.bottle(id), gg = b && guideOf(b); return b && !(gg && (kn.indexOf(gg.id) >= 0 || gids.indexOf(gg.id) >= 0)); });
+  var all = kn.concat(reg).filter(function (id, i, a) { return A.bottle(id) && a.indexOf(id) === i; });
+  var ids = all.filter(function (id) { return brandOk(A.bottle(id), L); });
+  if (!ids.length) ids = all.filter(function (id) { return brandOk(A.bottle(id), L, true); });   /* brand misread: fall back to the producer */
   var ex = ids.filter(function (id) { return exactOk(A.bottle(id), L); });
-  /* the label's town/state picks between same-name registry entries */
-  ids.sort(function (x, y) { var bx = A.bottle(x), by = A.bottle(y); return (ex.indexOf(y) >= 0) - (ex.indexOf(x) >= 0) || placeOk(by, L) - placeOk(bx, L); });
+  function cur(id) { return A.bottle(id).src !== 'cola'; }
+  ids.sort(function (x, y) { return (ex.indexOf(y) >= 0) - (ex.indexOf(x) >= 0) || cur(y) - cur(x) || placeOk(A.bottle(y), L) - placeOk(A.bottle(x), L); });
+  /* several exact: registry entries are usually label filings of a curated bottle, so one curated match wins; else the label's town */
+  if (ex.length > 1) { var kx = ex.filter(cur); if (kx.length === 1) ex = kx; }
   if (ex.length > 1) { var px = ex.filter(function (id) { return placeOk(A.bottle(id), L); }); if (px.length === 1) ex = px; }
   return { ids: ids.slice(0, 6), exact: ex };
 }
@@ -298,7 +316,7 @@ function linkScan(id) {
     A.toast(r.status === 200 ? 'Barcode saved: next scan opens ' + b.name : r.data && r.data.error === 'friend' ? 'Only household members can save barcodes.' : 'Couldn\'t save the barcode.');
   });
 }
-window.CollectionShop = { lookup: lookup, label: label, labelFor: function (id) { return ST.labelFor[id] || null; } };
+window.CollectionShop = { lookup: lookup, label: label, labelFor: function (id) { return ST.labelFor[id] || null; }, labelCands: labelCands };
 
 function viewSearch() {
   var cam = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);

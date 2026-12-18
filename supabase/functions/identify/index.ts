@@ -90,12 +90,12 @@ async function askClaude(key: string, upc: string) {
 const LABEL_PROMPT = `These are phone photos of ONE whiskey bottle, usually taken in a store or at home: the front label first, then possibly a side or the back. Labels often wrap around the bottle, so read every photo together and combine what they show.
 Answer with ONLY one JSON object:
 {"found": true|false, "brand": "brand as printed, e.g. 'Murray Hill Club'", "producer": "company or distillery as printed, e.g. 'Jos. A. Magnus & Co.', or ''",
- "place": "city and state of the producer if printed, e.g. 'Holland, MI', or ''", "name": "expression name without the brand, e.g. 'Special Release', or ''",
- "full_name": "brand + expression as a shopper would say it",
+ "place": "city and state of the producer if printed, e.g. 'Holland, MI', or ''", "name": "expression name only, without the brand and without taglines or descriptions, e.g. 'Special Release', '12 Year', 'Antique 107', or ''",
+ "full_name": "brand + expression as a shopper would say it, no taglines (e.g. 'W.L. Weller 12 Year', not 'Weller 12 Year The Original Wheated Bourbon')",
  "proof": "number as printed, or '' (convert ABV x2 if only ABV is shown; proof is often printed sideways along the label edge)", "age": "e.g. '12 Year' or ''",
  "batch": "batch code or number as printed (handwritten counts), or ''", "bottle_no": "individual bottle number as printed (e.g. 'Bottle No 4171'), or ''",
  "year": "release or vintage year if printed, or ''", "single_barrel": true|false, "barrel": "barrel number if printed, or ''",
- "store_pick": "store, club or private selection name if the label or a sticker shows one, or ''", "size": "", "other": "other notable label text (bottled-in-bond, finish, warehouse), or ''",
+ "store_pick": "store, club or private selection name if the label or a sticker shows one, or ''", "size": "", "other": "other notable label text (taglines, bottled-in-bond, finish, warehouse), or ''",
  "more": true|false, "confidence": "high"|"medium"|"low"}
 "more" is true when the label clearly continues out of view in every photo (text or a field such as 'Batch No.' or 'Bottle No.' is cut off at an edge, or the label wraps around the bottle and the hidden part likely holds batch, bottle number, proof or age). It is false when the photos cover the label well enough.
 If it is not a whiskey label, or the text can't be read, set found false and say why in "other". Never guess text you can't see.`;

@@ -412,3 +412,36 @@ button.big{min-height:50px;font-weight:700;font-size:1.05rem;padding:.55rem 1.2r
   .ihero .ip{font-size:1.55rem}.ib summary{grid-template-columns:minmax(0,7.5rem) 1fr 1.8rem}
 }
 @media (max-width:420px){.imore{grid-template-columns:1fr}}
+
+/* ---------- saved Claude reviews ---------- */
+.rv{border:1px solid var(--line);border-radius:12px;margin:.45rem 0;background:var(--card)}
+.rv>summary{display:grid;grid-template-columns:auto 1fr;grid-template-areas:"c h" "c m";column-gap:.7rem;align-items:center;padding:.6rem .75rem;cursor:pointer;list-style:none}
+.rv>summary::-webkit-details-marker{display:none}
+.rv[open]>summary{border-bottom:1px solid var(--line)}
+.rvcall{grid-area:c;font-weight:800;font-size:.8rem;padding:.28rem .55rem;border-radius:9px;border:1px solid;white-space:nowrap}
+.rvcall.c-grab{color:var(--green)}.rvcall.c-consider{color:var(--amber)}.rvcall.c-pass{color:var(--red)}
+.rvcall.grade{color:var(--amber);font:700 1.05rem var(--serif);min-width:2.4rem;text-align:center}
+.rvh{grid-area:h;line-height:1.3}
+.rvm{grid-area:m;font-size:.78rem;color:var(--muted)}
+.rvb{padding:.4rem .85rem .8rem}
+.rvb h4,.shrev h4{margin:.8rem 0 .25rem;font-size:.78rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.rvb p{margin:.25rem 0}
+.rvpc{font-size:.88rem;margin:.15rem 0}.rvpc .ok{color:var(--green);font-weight:800}.rvpc .no{color:var(--red);font-weight:800}
+.rvsrc{margin-top:.6rem}
+.rvsec{font:600 1.2rem var(--serif);margin:1.2rem 0 .4rem}
+#rvq{margin:.2rem 0 .4rem}
+.shrev{border-color:color-mix(in srgb,var(--amber) 40%,var(--line));background:radial-gradient(500px 200px at 100% 0,color-mix(in srgb,var(--amber) 10%,transparent),transparent 70%),var(--card)}
+.rv .shrev{border:0;background:none;margin:0}
+.shrev .kick{font-size:.75rem;letter-spacing:.1em;text-transform:uppercase;color:var(--amber);font-weight:700}
+.shrev h2{font:600 1.6rem/1.2 var(--serif);margin:.3rem 0 .4rem;text-transform:none;letter-spacing:normal;color:var(--text)}
+.shrev .lede{font-size:1.02rem;line-height:1.55}
+.shrev .grade{font:700 1.7rem var(--serif);color:var(--on-amber);background:var(--amber);border-radius:12px;padding:.1rem .6rem}
+.shrev.cta h2{font-size:1.3rem}
+.rvl{margin:.2rem 0;padding-left:1.1rem}.rvl li{margin:.2rem 0}
+.rvl.plus li::marker{content:"+  ";color:var(--green);font-weight:800}.rvl.minus li::marker{content:"\2212  ";color:var(--red);font-weight:800}
+.rvnext{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.5rem}
+.rvn{display:flex;flex-direction:column;align-items:flex-start;gap:.2rem;text-align:left;padding:.7rem .8rem;border-radius:12px;background:var(--card2);border:1px solid var(--line);color:var(--text);font:inherit;cursor:pointer}
+.rvn:hover{border-color:var(--amber)}
+.rvn b{font:600 1rem var(--serif)}.rvn span{font-size:.86rem;line-height:1.35}.rvn small{color:var(--amber);font-size:.75rem}
+.rvfun{margin:.8rem 0 .2rem;padding:.6rem .8rem;border-left:3px solid var(--amber);background:var(--card2);font-style:italic}
+.rvfoot{margin-top:.8rem;padding-top:.5rem;border-top:1px solid var(--line)}

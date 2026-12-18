@@ -172,6 +172,7 @@ function viewShelf(p) {
   A.setNav('shelf');
   if (p[2] === 'scan') return invView();
   if (p[2] === 'insights' && window.CollectionInsights) return window.CollectionInsights.view();
+  if (p[2] === 'reviews' && window.CollectionReviews) return window.CollectionReviews.view();
   var e = p[2] === 'e' ? decodeURIComponent(p[3] || '') : '';
   var all = records(shelf()), s = summary(all), ro = readOnly();
   var acc = all.filter(function (r) { var b = r.st !== 'gone' && A.bottle(r.e); return b && b.cat === 'accessory'; }).length;
@@ -188,7 +189,7 @@ function viewShelf(p) {
       '<div class="row">' + (ro ? '' : '<button class="primary" data-act="sh-another" data-b="' + esc(e) + '">+ Add another</button>') + '<a class="btn" href="#/bottles/' + esc(encodeURIComponent(e)) + '">Bottle card</a></div></div></div>';
   }
   h += '<div class="row" style="margin-top:.6rem"><input id="shq" placeholder="Search the shelf: name, location, pick, batch, laser code" value="' + esc(V.q) + '" style="max-width:360px">' +
-    (ro ? '' : '<button class="primary" data-act="sh-new">+ Add bottle</button><a class="btn" href="#/shelf/scan">Scan my collection</a>') + '<button data-act="sh-csv">Export shelf (CSV)</button></div>';
+    (ro ? '' : '<button class="primary" data-act="sh-new">+ Add bottle</button><a class="btn" href="#/shelf/scan">Scan my collection</a>') + '<a class="btn" href="#/shelf/reviews">Claude\'s reviews</a><button data-act="sh-csv">Export shelf (CSV)</button></div>';
   h += chips([['on', 'On the shelf'], ['sealed', 'Sealed'], ['open', 'Open'], ['gone', 'Left the shelf'], ['all', 'All']], V.st);
   var locs = Object.keys(all.reduce(function (o, r) { if (r.loc) o[r.loc] = 1; return o; }, {})).sort();
   h += '<div class="row small"><label style="margin:0">Location <select id="shloc"><option value="">Any</option>' + locs.map(function (l) { return '<option' + (l === V.loc ? ' selected' : '') + '>' + esc(l) + '</option>'; }).join('') + '</select></label>' +

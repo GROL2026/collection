@@ -1,4 +1,4 @@
-/* My collector profile (Settings) and the "For you" score the Shop tab shows.
+/* My collector profile (Settings) and the "For you" score the Bottles tab shows.
    Stored per person as a reserved entry in the person's own bottle data (U.bottles._profile), so it syncs to their account
    through the existing per-person sync (user_bottles) with no schema change, and each household member has their own.
    fit() is pure (also exported for tests). */
@@ -111,7 +111,7 @@ function chipRow(name, list, sel, kind) {
 }
 function card() {
   var p = get();
-  var h = '<div class="card profile" id="profile"><h3>My collector profile</h3><p class="muted small">Personalises the Shop tab\'s "For you" score and Claude\'s live analysis. ' +
+  var h = '<div class="card profile" id="profile"><h3>My collector profile</h3><p class="muted small">Personalises the Bottles tab\'s "For you" score and Claude\'s live analysis. ' +
     (root.CollectionSync && root.CollectionSync.signedIn() ? 'Saved to your account; everyone in the household has their own.' : 'Saved in this browser; sign in to keep it on your account.') + ' Changes save as you tap.</p>';
   h += '<label>What kind of collector are you?</label><div class="ptypes">' + TYPES.map(function (t) {
     return '<button type="button" class="ptype' + (p.type === t[0] ? ' on' : '') + '" aria-pressed="' + (p.type === t[0]) + '" data-pk="type" data-pv="' + t[0] + '"><b>' + esc(t[1]) + '</b><span>' + esc(t[2]) + '</span></button>';
@@ -125,8 +125,8 @@ function card() {
   h += '<div class="f2"><div><label>Most I usually spend on one bottle</label><input id="pf-ceil" type="number" inputmode="numeric" min="0" step="5" placeholder="e.g. 150" value="' + (p.ceiling || '') + '"></div>' +
     '<div><label>State I usually shop in</label><input id="pf-state" placeholder="e.g. Ohio" value="' + esc(p.state) + '" maxlength="40"></div></div>';
   h += '<label>Anything else Claude should know</label><textarea id="pf-notes" maxlength="400" placeholder="e.g. I want a premium bottle I can share with guests; no smoky finishes">' + esc(p.notes) + '</textarea>';
-  h += '<label class="small" style="display:flex;gap:.5rem;align-items:center;margin-top:.8rem"><input type="checkbox" id="pf-auto" style="width:auto"' + (p.auto ? ' checked' : '') + '> Ask Claude automatically when I open a bottle in Shop (otherwise tap "Ask Claude")</label>';
-  h += '<div class="row" style="margin-top:.6rem"><a class="btn" href="#/shop">Go to Shop</a><button type="button" class="ghost" data-pclear="1">Clear profile</button></div></div>';
+  h += '<label class="small" style="display:flex;gap:.5rem;align-items:center;margin-top:.8rem"><input type="checkbox" id="pf-auto" style="width:auto"' + (p.auto ? ' checked' : '') + '> Ask Claude automatically when I open a bottle (otherwise tap "Ask Claude")</label>';
+  h += '<div class="row" style="margin-top:.6rem"><a class="btn" href="#/bottles">Go to Bottles</a><button type="button" class="ghost" data-pclear="1">Clear profile</button></div></div>';
   return h;
 }
 A.settingsCard(card);

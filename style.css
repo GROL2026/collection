@@ -192,7 +192,9 @@ table.t td,table.t th{padding:.35rem .4rem;border-bottom:1px solid var(--line);t
 /* windowed catalog list: every row has the same height so only the visible ones need to exist (see catPaint/ROWH in app.js).
    Keep this at 72px on every screen size - ROWH in app.js must match. */
 .vrows .res{height:72px;box-sizing:border-box;overflow:hidden;padding:.3rem .2rem}
-.vrows .rl{min-width:0;flex:1}
+.vrows .rl{min-width:0;flex:1;color:var(--text)}
+.vrows .rl:hover{text-decoration:none}.vrows .rl:hover .nm{color:var(--amber)}
+.vrows .spill{min-width:2.3rem;font-size:.85rem;padding:.2rem .35rem}
 .vrows .l1{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.25}
 .vrows .meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
@@ -233,7 +235,7 @@ dialog h3{margin-bottom:.4rem;font:600 1.25rem var(--serif)}
   nav a::before{content:"";width:23px;height:23px;background:currentColor;-webkit-mask:var(--ic) center/contain no-repeat;mask:var(--ic) center/contain no-repeat}
   nav a.on{background:transparent;box-shadow:none;color:var(--amber);font-weight:700}
   nav a[data-nav=dash]{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 3h8v8H3zM13 3h8v5h-8zM13 11h8v10h-8zM3 14h8v7H3z'/%3E%3C/svg%3E")}
-  nav a[data-nav=shop]{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='M15.5 15.5L21 21'/%3E%3C/svg%3E")}
+  nav a[data-nav=bottles]{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='M15.5 15.5L21 21'/%3E%3C/svg%3E")}
   nav a[data-nav=wishlist]{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2.8l2.8 6 6.4.8-4.7 4.4 1.2 6.4L12 17.3 6.3 20.4l1.2-6.4L2.8 9.6l6.4-.8z'/%3E%3C/svg%3E")}
   nav a[data-nav=catalog]{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M8 6h13M8 12h13M8 18h13'/%3E%3Ccircle cx='3.8' cy='6' r='1' fill='black'/%3E%3Ccircle cx='3.8' cy='12' r='1' fill='black'/%3E%3Ccircle cx='3.8' cy='18' r='1' fill='black'/%3E%3C/svg%3E")}
   nav a[data-nav=settings]{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M3 7h9M18 7h3M3 17h3M12 17h9'/%3E%3Ccircle cx='15' cy='7' r='2.6'/%3E%3Ccircle cx='9' cy='17' r='2.6'/%3E%3C/svg%3E")}

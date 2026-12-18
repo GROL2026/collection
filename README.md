@@ -3,10 +3,11 @@
 Bourbon wishlist and collection planner. Static site, zero cost, no build step.
 
 - `index.html`, `style.css`, `app.js` - the site
-- `shop.js` - the Shop tab (#/shop, old #/buy links redirect): search-as-you-type, bottle card, Claude's live analysis
+- `shop.js` - the Bottles tab (#/bottles; old #/shop, #/buy and #/catalog links redirect): search-as-you-type, the browse list
+  (app.js `browseHtml`, formerly the Catalog tab), bottle card, Claude's live analysis
 - `search.js` - forgiving predictive search (typos, nicknames, shorthand); pure functions, tested in `tests/shop.test.js`
 - `profile.js` - "My collector profile" (Settings) and the "For you" score
-- `data/guide.json` - the Shop guide: ~380 expressions with built-in collectability ratings (built by `tools/build_guide.py` from `tools/guide_src.py`)
+- `data/guide.json` - the built-in guide: ~380 expressions with built-in collectability ratings (built by `tools/build_guide.py` from `tools/guide_src.py`)
 - `supabase/functions/analyze` - Edge Function that asks Claude about one bottle (see below)
 - `sync.js` - optional sign-in and household sync (Supabase). `vendor/` holds the pinned supabase-js build
 - `data/bottles.json` - the bottle catalog (Step 2 will grow this)
@@ -52,15 +53,16 @@ which only delivers to project members until a custom SMTP sender is set up (Sup
 ## TTB label registry (Step 2 data)
 
 `data/cola.json` holds ~22,700 domestic whiskey products (one per brand + product name) taken from the federal label approvals.
-It is loaded only when the Catalog, "Add bottle" or Shop search is used. A registry bottle is copied into the household's
+It is loaded only when the Bottles tab or "Add bottle" is used. A registry bottle is copied into the household's
 own bottles (`customBottles`, which syncs) the first time you tap Have, Want or Add on it, so wishlists and collections never depend on
 this file staying the same. It shows what exists, not what is for sale: no price, proof or age.
 
 Rebuild after a crawl (from the `collection` working folder, not this repo): `py tools\export_cola.py`, then copy `data\cola.json` here.
 
-## Shop tab and Claude's live analysis
+## Bottles tab and Claude's live analysis
 
-Shop is built for standing in a store: one search box (suggestions as you type, typos and nicknames OK), then one card per
+Bottles (formerly the separate Shop and Catalog tabs) is built for standing in a store: one search box, with the full
+browse list (producer/type filters, label registry) under it when the box is empty (suggestions as you type, typos and nicknames OK), then one card per
 bottle with the bottom line (Grab it / Worth a look / Pass), collectability 0-100, "For you" (from the collector profile in
 Settings), a price check and how it fits your collections.
 

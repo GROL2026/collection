@@ -35,7 +35,7 @@ function loadCola(cb) {
     COLA.loading = false; flushCola();
   }).catch(function () { COLA.err = true; COLA.loading = false; try { toast('Could not load the label registry.'); } catch (e) {} flushCola(); });
 }
-/* Shopper's guide (data/guide.json): ~380 well-known expressions with a built-in collectability rating, used by the Shop tab
+/* Shopper's guide (data/guide.json): ~380 well-known expressions with a built-in collectability rating, used by the Bottles tab
    and the Catalog. Entries with a Handbook id just add a rating to that bottle; the rest are copied into the household's own
    bottles on first use, like registry bottles (adopt). */
 var GUIDE = { list: [], byId: new Map(), bot: new Map(), av: {}, rel: {}, built: '' };
@@ -328,7 +328,7 @@ function viewWish() {
   var rows = wishRows();
   var out = rows.filter(function (r) { return !r.plan; }).length;
   var tot = rows.reduce(function (a, r) { return a + (Number(U.bottles[r.id].max) || 0); }, 0);
-  var h = '<h1>Wishlist</h1><p class="muted">' + rows.length + ' bottles' + (tot ? ' · combined max all-in ' + money(tot) : '') + '. Add bottles from the <a href="#/catalog">Catalog</a> or from any collection.</p>';
+  var h = '<h1>Wishlist</h1><p class="muted">' + rows.length + ' bottles' + (tot ? ' · combined max all-in ' + money(tot) : '') + '. Add bottles from <a href="#/bottles">Bottles</a> or from any collection.</p>';
   h += '<div class="row"><label style="margin:0"><input type="checkbox" id="wact"' + (WF.active ? ' checked' : '') + '> Only bottles in active collections</label><button data-act="csv">Export CSV</button></div>';
   if (out) h += '<p class="small muted">' + out + ' wishlist bottle' + (out > 1 ? 's are' : ' is') + ' outside your active collections. The handbook\'s gap-closing rule: buy to fill a missing identity in an active set, meet a prestige objective, or replace a damaged bottle.</p>';
   var shown = rows.filter(function (r) { return !WF.active || r.plan; });
@@ -366,10 +366,12 @@ function catResults() {
 }
 /* The catalog list is windowed: only the rows near the screen are in the page, the rest is padding of the same height. */
 var ROWH = 72, BUF = 10, CATLIST = [], WIN = { a: -1, b: -1 };
+/* RX: optional badge per row (the Bottles tab adds the collectability score) */
+var RX = null;
 function catRow(b) {
   var cnt = INC.get(b.id) ? INC.get(b.id).size : 0;
-  return '<div class="res"><div class="rl"><div class="l1" title="' + esc(b.name) + '"><span class="nm">' + esc(b.name) + '</span>' + (cnt ? '<span class="tag">' + cnt + ' collection' + (cnt > 1 ? 's' : '') + '</span>' : '') + (b.src === 'cola' ? '<span class="tag">label registry</span>' : '') + '</div><div class="meta">' + esc(bmeta(b)) + '</div></div>' +
-    '<div class="row" style="flex-wrap:nowrap">' + togglesHtml(b.id, ds(b.id)) + '<button class="ghost" data-act="add-to-coll" data-b="' + esc(b.id) + '" title="Add to a collection">+ Coll.</button></div></div>';
+  return '<div class="res"><a class="rl" href="#/bottles/' + esc(encodeURIComponent(b.id)) + '"><div class="l1" title="' + esc(b.name) + '"><span class="nm">' + esc(b.name) + '</span>' + (cnt ? '<span class="tag">' + cnt + ' collection' + (cnt > 1 ? 's' : '') + '</span>' : '') + (b.src === 'cola' ? '<span class="tag">label registry</span>' : '') + '</div><div class="meta">' + esc(bmeta(b)) + '</div></a>' +
+    '<div class="row" style="flex-wrap:nowrap">' + (RX ? RX(b) : '') + togglesHtml(b.id, ds(b.id)) + '</div></div>';
 }
 /* draw the rows that are on screen (force: even when the same rows are already drawn, e.g. after a toggle) */
 function catPaint(force) {
@@ -397,25 +399,24 @@ function catList() {
   if (!list.length) h = '<div class="empty">No bottles match. <button data-act="new-bottle">Create a new bottle</button></div>' + (CATQ.cola && !COLA.list && !COLA.err ? '<p class="muted small">Loading the label registry...</p>' : '');
   return h;
 }
-function viewCatalog() {
-  setNav('catalog');
+/* the browse list shown under the Bottles search box (formerly the Catalog tab) */
+function browseHtml() {
   var prods = Array.from(new Set(Array.from(BM.values()).concat(Array.from(GUIDE.bot.values())).map(function (b) { return b.producer; }).filter(Boolean))).sort();
   var cats = Array.from(new Set(Array.from(BM.values()).map(function (b) { return b.cat; }).concat(CATQ.cola ? COLA.cats : []))).sort();
   if (CATQ.cola && !colaReady()) loadCola(function () { if ($('#catlist')) catReady(); });   /* only while loading: catReady() re-renders this view */
   var gx = 0; GUIDE.bot.forEach(function (g) { if (!BM.has(g.id)) gx++; });
-  return '<h1>Catalog</h1><p class="muted">' + (BM.size + gx) + ' bottles from the Handbook, the Shop guide and your own additions' + (CATQ.cola && COLA.list ? ', plus ' + COLA.list.length.toLocaleString() + ' domestic whiskey products from the TTB label registry' : '') + '. Tap <b>Want</b> to put one on the wishlist, <b>+ Coll.</b> to add it to a collection.</p>' +
-    '<div class="row"><input id="cq" placeholder="Search name, brand, producer, year" value="' + esc(CATQ.q) + '" style="flex:2;min-width:200px">' +
-    '<select id="cprod" style="flex:1;min-width:150px"><option value="">All producers</option>' + prods.map(function (p) { return '<option' + (p === CATQ.prod ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('') + '</select>' +
+  return '<p class="muted small">' + (BM.size + gx) + ' bottles from the Handbook, the built-in guide and your own additions' + (CATQ.cola && COLA.list ? ', plus ' + COLA.list.length.toLocaleString() + ' from the federal label registry' : '') + '. Tap a name to open it.</p>' +
+    '<div class="row"><select id="cprod" style="flex:1;min-width:150px"><option value="">All producers</option>' + prods.map(function (p) { return '<option' + (p === CATQ.prod ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('') + '</select>' +
     '<select id="ccat" style="flex:1;min-width:130px"><option value="">All types</option>' + cats.map(function (p) { return '<option value="' + esc(p) + '"' + (p === CATQ.cat ? ' selected' : '') + '>' + esc(CATS[p] || p) + '</option>'; }).join('') + '</select>' +
     '<button data-act="new-bottle">+ New bottle</button></div>' +
     '<label class="small" style="display:flex;gap:.5rem;align-items:center;margin:.3rem 0"><input type="checkbox" id="ccola" style="width:auto"' + (CATQ.cola ? ' checked' : '') + '> Include the TTB label registry (every federally approved domestic whiskey label since the 1990s; it shows what exists, not what is for sale)</label>' +
     '<div id="catlist">' + catList() + '</div>';
 }
-/* the registry finished loading while the catalog is open: redraw once, keeping what was typed */
+/* the registry finished loading while the browse list is open: redraw once, keeping what was typed */
 function catReady() {
   var ae = document.activeElement, id = ae && ae.id, pos = ae && ae.selectionStart;
   render();
-  if (id === 'cq') { var e = $('#cq'); if (e) { e.focus(); try { e.setSelectionRange(pos, pos); } catch (x) {} } }
+  if (id) { var e = document.getElementById(id); if (e) { e.focus(); try { e.setSelectionRange(pos, pos); } catch (x) {} } }
 }
 function hiddenCard() {
   var ids = Object.keys(U.cedits).filter(function (id) { return U.cedits[id].hidden; });
@@ -444,11 +445,10 @@ var VIEWS = {}, AFTER = [], SETCARDS = [];
 function render() {
   PO = null;
   var y = window.scrollY, h = location.hash.slice(1) || '/', p = h.split('/'), html;
-  if (p[1] === 'buy') { location.replace('#/shop' + (p[2] ? '/' + p[2] : '')); return; }
+  if (p[1] === 'buy' || p[1] === 'shop' || p[1] === 'catalog') { location.replace('#/bottles' + (p[2] ? '/' + p[2] : '')); return; }
   if (VIEWS[p[1]]) html = VIEWS[p[1]](p);
   else if (p[1] === 'c') html = viewColl(decodeURIComponent(p[2] || ''));
   else if (p[1] === 'wishlist') html = viewWish();
-  else if (p[1] === 'catalog') html = viewCatalog();
   else if (p[1] === 'settings') html = viewSettings();
   else html = viewDash();
   $('#app').innerHTML = html;
@@ -460,7 +460,7 @@ window.addEventListener('hashchange', function () { window.scrollTo(0, 0); rende
 window.addEventListener('collection:synced', function () {
   var d = $('#dlg'), ae = document.activeElement;
   if ((d && d.open) || (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))) { PO = null; return; }
-  if (/^#\/(buy|shop|settings)/.test(location.hash)) { PO = null; try { window.dispatchEvent(new Event('collection:peers')); } catch (e) {} return; }
+  if (/^#\/(bottles|settings)/.test(location.hash)) { PO = null; try { window.dispatchEvent(new Event('collection:peers')); } catch (e) {} return; }
   render();
 });
 
@@ -743,6 +743,9 @@ window.CollectionApp = {
   after: function (fn) { AFTER.push(fn); },
   settingsCard: function (fn) { SETCARDS.push(fn); },
   render: function () { render(); },
+  browse: function () { return browseHtml(); },
+  catPaint: function () { WIN.a = -1; catPaint(true); },
+  rowBadge: function (fn) { RX = fn; },
   save: function () { save(); },
   toast: function (m) { toast(m); },
   esc: esc, money: money, CATS: CATS,

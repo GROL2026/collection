@@ -51,7 +51,7 @@
         '<ul class="sp-points">' +
         '<li><b>Collections with goals</b><span>Pick a collection, set its goals, and watch the progress fill in as you add bottles.</span></li>' +
         '<li><b>Have and Want</b><span>A bottle either of you owns counts for both. Your Want list stays your own.</span></li>' +
-        '<li><b>Shop</b><span>In the store? Type a few letters, tap the bottle, and get the bottom line: collectability, fit for you, price and your collections.</span></li>' +
+        '<li><b>Bottles</b><span>Search or browse every bottle. In the store? Type a few letters, tap the bottle, and get the bottom line: collectability, fit for you, price and your collections.</span></li>' +
         '<li><b>Yours to change</b><span>The Handbook collections are a starting point. Rename, add, remove or hide anything.</span></li>' +
         '</ul>' +
         '<div class="sp-actions"><button class="sp-go" data-sp="go" autofocus>Get started</button><button class="sp-link" data-sp="help">How it works</button></div>' +
@@ -70,18 +70,18 @@
   var SECTIONS = [
     ['Get started', true,
       '<p>Open <b>Dashboard</b> and pick a collection. Each one lists its goals and the bottles that count toward them.</p>' +
-      '<ul><li>Tap <b>Have</b> on a bottle you own.</li><li>Tap <b>Want</b> on one you are after. It lands on your <b>Wishlist</b>.</li><li>Use <b>Catalog</b> to find any bottle: the Handbook\'s, plus about 22,000 domestic whiskeys from the federal label registry.</li></ul>'],
-    ['Catalog and label registry', false,
-      '<p>The Catalog lists the Handbook bottles plus <b>the TTB label registry</b>: every domestic whiskey label approved by the federal government (bourbon, rye, corn, malt and other American whiskey; no imports or flavored). Untick the box above the list to hide the registry.</p>' +
+      '<ul><li>Tap <b>Have</b> on a bottle you own.</li><li>Tap <b>Want</b> on one you are after. It lands on your <b>Wishlist</b>.</li><li>Use <b>Bottles</b> to find any bottle: the Handbook\'s, the built-in guide\'s, plus about 22,000 domestic whiskeys from the federal label registry.</li></ul>'],
+    ['Browsing and the label registry', false,
+      '<p>With the search box empty, <b>Bottles</b> lists every bottle (filter by producer or type): the Handbook bottles, the built-in guide, your own, plus <b>the TTB label registry</b>: every domestic whiskey label approved by the federal government (bourbon, rye, corn, malt and other American whiskey; no imports or flavored). Untick the box above the list to hide the registry.</p>' +
       '<ul><li>The registry shows what <b>exists</b>, not what is for sale. It has no price, proof or age.</li>' +
-      '<li>Tap <b>Have</b>, <b>Want</b> or <b>+ Coll.</b> on a registry bottle and it is copied into your household\'s own bottles. After that it works like any other bottle, and you both see it.</li>' +
+      '<li>Tap <b>Have</b> or <b>Want</b> on a registry bottle (or <b>+ Collection</b> on its card) and it is copied into your household\'s own bottles. After that it works like any other bottle, and you both see it.</li>' +
       '<li>Open <b>Details</b> on it to add proof, age, year and distillery as you learn them.</li>' +
-      '<li>You can also search the registry from <b>Add bottle</b> inside a collection and from <b>Shop</b>.</li>' +
+      '<li>You can also search the registry from <b>Add bottle</b> inside a collection.</li>' +
       '<li>Can\'t find a bottle? Use <b>New bottle</b> to create it.</li></ul>'],
     ['Collections and goals', false,
       '<p>A collection has one or more goals, such as a set to complete. The first goal is the main one. Progress bars show how much of each goal you have.</p>' +
-      '<p>A collection is <b>Active</b> when you are working on it. Active collections are what <b>Shop</b> measures against. You and your household share each collection\'s status.</p>'],
-    ['Shop', false,
+      '<p>A collection is <b>Active</b> when you are working on it. Active collections are what the <b>Bottles</b> verdict measures against. You and your household share each collection\'s status.</p>'],
+    ['Bottles: search and the bottle card', false,
       '<p>Built for standing in a store. Type a few letters of what is on the shelf; suggestions appear as you type. Spelling does not have to be right (<i>weler</i>, <i>blantons</i>) and nicknames work (<i>owa</i>, <i>ecbp</i>, <i>pappy 15</i>, <i>btac</i>, <i>4r obsv</i>). Known bottles come first; matches from the federal label registry follow.</p>' +
       '<p>Tap a bottle for one card with:</p><ul>' +
       '<li><span class="vtag b">GRAB IT</span> <span class="vtag m">WORTH A LOOK</span> <span class="vtag p">PASS</span>: the bottom line. A bottle that fills the main goal of an Active collection is always worth grabbing; one your household owns is a pass.</li>' +

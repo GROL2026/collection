@@ -223,7 +223,7 @@ function viewDash() {
   var ownN = 0, wantN = 0, seen = {};
   var shared = Object.keys(peerOwn()).length > 0 || (window.CollectionSync && window.CollectionSync.peers && window.CollectionSync.peers().length > 0);
   if (shelfOn()) {
-    Object.keys(shx()).forEach(function (k) { ownN += SHX[k].n; });
+    Object.keys(shx()).forEach(function (k) { var b = BM.get(k); if (!b || b.cat !== 'accessory') ownN += SHX[k].n; });   /* stoppers are not bottles */
     Object.keys(U.bottles).forEach(function (k) { if (U.bottles[k].s === 'want' && !hasIt(k)) wantN++; });
   } else {
     Object.keys(U.bottles).forEach(function (k) { var s = U.bottles[k].s; if (s === 'own') { ownN++; seen[k] = 1; } else if (s === 'want' && !hasIt(k)) wantN++; });

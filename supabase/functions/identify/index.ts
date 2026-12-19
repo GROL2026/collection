@@ -8,12 +8,16 @@
 // action "label"  {images: [data:image/jpeg;base64,...] (1-3 photos of one bottle: front, side, back), or the older {image}}:
 //                 Claude reads them together (brand, producer, expression, proof, age, batch, bottle number, year, store pick) and says
 //                 whether part of the label is out of view ("more"). Logged in public.ai_analyses, counts toward the daily limit once.
+// action "pick"   {label: {...what "label" read}, cands: [{id, name, brand, place, years, rated}] (up to 30)}: Claude picks which
+//                 catalog entry is the bottle on the label -> {pick: {id, confidence, why}}. Text only, small model, not counted
+//                 toward the daily limit (it follows a "label" read that already was).
 // Signed-in household members only; "friend" members can look up but not save.
 // Secrets: ANTHROPIC_API_KEY (optional here: without it step 3 is skipped), AI_MODEL, AI_DAILY_LIMIT, as for "analyze".
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const MODEL = Deno.env.get("AI_MODEL") || "claude-sonnet-5-5";
+const PICK_MODEL = Deno.env.get("AI_PICK_MODEL") || "claude-haiku-5-5";
 const DAILY = Number(Deno.env.get("AI_DAILY_LIMIT") || 25);
 const ORIGINS = ["https://collection.fairclouds.com", "http://localhost:8000", "http://127.0.0.1:8000"];
 const UA = "collection.fairclouds.com/1.0 (bourbon collection planner)";
@@ -125,6 +129,34 @@ async function readLabel(key: string, imgs: { media: string; data: string }[]) {
   };
 }
 
+const PICK_PROMPT = `A whiskey label was read from phone photos (JSON below, "label"). Below it is a numbered shortlist of catalog entries ("cands").
+Entries marked rated:true are curated bottles. The rest come from the US federal label-approval registry: their names are often messy
+(filing notes, "750ml", "02", "crop", taglines, the brand repeated), and one product can appear several times.
+Pick the ONE entry that is the same product as the label: same brand and same expression. Age statements and named
+expressions (e.g. "12 Year", "Special Release", "Rare Breed", "Tribute Series") must agree; batch numbers, bottle numbers and years
+of a recurring release do not make it a different product. When a rated entry and a registry entry are the same product, pick the rated one.
+When the label shows only the brand's flagship (no expression name), pick the entry that is the plain brand product.
+If no entry is that product, answer with id "".
+Answer with ONLY a JSON object: {"id": "<id from the list or empty>", "confidence": "high"|"medium"|"low", "why": "one short sentence"}`;
+
+async function pickBottle(key: string, label: Record<string, unknown>, cands: Record<string, unknown>[]) {
+  const text = PICK_PROMPT + "\n\nlabel: " + JSON.stringify(label) + "\n\ncands:\n" + cands.map((c, i) => (i + 1) + ". " + JSON.stringify(c)).join("\n");
+  const body = { model: PICK_MODEL, max_tokens: 200, messages: [{ role: "user", content: text }] };
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 30_000);
+  let res: Response;
+  try {
+    res = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", signal: ctl.signal, headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" }, body: JSON.stringify(body) });
+  } finally { clearTimeout(t); }
+  if (!res.ok) throw Object.assign(new Error("Claude API " + res.status), { status: res.status, detail: (await res.text()).slice(0, 300) });
+  const j = await res.json();
+  let out = "";
+  for (const b of j.content || []) if (b.type === "text") out += b.text;
+  const a = out.indexOf("{"), z = out.lastIndexOf("}");
+  const r = a >= 0 && z > a ? JSON.parse(out.slice(a, z + 1)) : {};
+  const id = str(r.id, 200);
+  return { id: cands.some((c) => c.id === id) ? id : "", confidence: ["high", "medium", "low"].includes(r.confidence) ? r.confidence : "low", why: str(r.why, 200) };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors(req) });
   if (req.method !== "POST") return reply(req, 405, { error: "method" });
@@ -141,6 +173,23 @@ Deno.serve(async (req) => {
 
   let body: any;
   try { body = await req.json(); } catch { return reply(req, 400, { error: "json" }); }
+  if (body?.action === "pick") {
+    const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
+    if (!apiKey) return reply(req, 503, { error: "not_configured" });
+    const Lr = body.label && typeof body.label === "object" ? body.label : null;
+    const raw = Array.isArray(body.cands) ? body.cands.slice(0, 30) : [];
+    if (!Lr || !raw.length) return reply(req, 400, { error: "pick" });
+    const label: Record<string, string> = {};
+    for (const k of ["brand", "producer", "place", "name", "full_name", "proof", "age", "year", "store_pick", "other"]) { const v = str(Lr[k] == null ? "" : String(Lr[k]), 300); if (v) label[k] = v; }
+    const cands = raw.map((c: any) => ({ id: str(c?.id, 200), name: str(c?.name, 200), brand: str(c?.brand, 120), place: str(c?.place, 60), years: str(c?.years, 20), rated: !!c?.rated })).filter((c: any) => c.id && c.name);
+    if (!cands.length) return reply(req, 400, { error: "pick" });
+    try {
+      return reply(req, 200, { pick: await pickBottle(apiKey, label, cands) });
+    } catch (e: any) {
+      console.error("pick failed", e?.message, e?.detail || "");
+      return reply(req, 502, { error: e?.status === 429 || e?.status === 529 ? "busy" : "failed" });
+    }
+  }
   if (body?.action === "label") {
     const raw: unknown[] = Array.isArray(body.images) ? body.images : [body.image];
     if (!raw.length || raw.length > 3) return reply(req, 400, { error: "bad_image" });

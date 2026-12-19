@@ -539,11 +539,13 @@ async function invLabel(data, opts) {
   var L = r.status === 200 && r.data ? r.data.label : null;
   if (!L) { c.state = 'err'; c.msg = r.data && r.data.error === 'limit' ? 'Today\'s limit for label reads is used up. Scan barcodes or search by name.' : 'Couldn\'t read that label. Try again closer, straight on.'; return paint(); }
   if (!L.found) { c.state = 'err'; c.msg = 'Couldn\'t read that label. ' + (L.other || ''); return paint(); }
-  await colaP(); if (IV.cur !== c) return;
   c.label = L; c.title = L.full_name || ((L.brand ? L.brand + ' ' : '') + L.name);
-  var m = CS().labelCands(c.title + (L.age && c.title.indexOf(L.age) < 0 ? ' ' + L.age : '') + (L.producer ? ' ' + L.producer : ''), L);
-  c.cands = m.ids; c.exact = m.exact;
-  if (m.exact.length === 1 && !(L.more && photos.length < 3) && L.confidence !== 'low') { c.picked = !!c.upc; return identified(m.exact[0], L); }
+  await colaP(); if (IV.cur !== c) return;
+  if (opts && opts.upcP && !c.upc) { try { var u = await opts.upcP; if (u) c.upc = u; } catch (e) {} }   /* barcode seen in the photo */
+  /* one photo is enough: Claude picks from the catalog when the name alone isn't decisive; a side photo is only for batch/bottle no. */
+  var res = await CS().resolveLabel(L); if (IV.cur !== c) return;
+  c.cands = res.cands; c.exact = res.id ? [res.id] : [];
+  if (res.id) { c.picked = !!c.upc && res.how === 'exact'; return identified(res.id, L); }   /* a clear match also teaches the barcode; a Claude pick doesn't */
   c.state = 'pick'; paint();
 }
 document.addEventListener('click', function (ev) {

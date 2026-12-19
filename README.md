@@ -82,21 +82,26 @@ Settings), a price check and how it fits your collections.
 
 ## Barcode scanning
 
-The scan button in the Bottles search box reads a UPC/EAN with the camera (or a typed number) and calls the `identify` Edge Function:
+The scan button in the Bottles search box reads a UPC/EAN with the camera (or a typed number) and calls the `identify` Edge Function.
+A live read counts only when the same number is read twice within 2 s (curved labels cause misreads that can still pass the check digit).
 1. `public.upc_map` - barcodes someone already confirmed -> the bottle opens straight away (free).
 2. UPCitemdb (free trial API, about 100 lookups a day) and Open Food Facts -> a product title, matched to bottles with `matchTitle` in search.js.
 3. Only if both know nothing: Claude with web search (cached 30 days in `ai_analyses` as `upc:<code>`, counts toward the daily limit).
-The first bottle tapped after a new scan is saved to `upc_map` for everyone (owners and members; friends can scan but not save).
-The card then says "Opened from barcode ... Wrong bottle?" so a bad link can be corrected.
+An unknown barcode offers **Photograph the front label**: the label identifies the bottle and the barcode goes with it.
+A barcode is saved to `upc_map` (for everyone; owners and members, not friends) only when someone taps **Yes, remember it** on the bottle
+page: nothing is linked silently. Opened from a known barcode, the page says "Opened from barcode ... Wrong bottle?" so a bad link can be fixed.
 
 ### Label photos
 "Photo of label" in the scanner (or a camera photo when live video is blocked) sends a JPEG of at most 2000 px to `identify`
 (action `label`, `images`: up to 3 photos of one bottle). Claude reads them together: brand, producer and town, expression, proof, age,
-batch, bottle number, year, barrel and store pick, plus `more` when part of the label is out of view. Labels often wrap around the
-bottle, so the app asks for a side photo when `more` is set, and **+ Add another photo** is always there (up to 3, one daily-limit use per read).
-Matching only offers bottles from the brand or producer on the label (other distilleries' bottles that share a word are dropped), and the
-label's town and state pick between same-name registry entries. One exact match (brand and expression) opens directly; otherwise
-**Add "<name>"** creates the bottle from what was read, with the same-brand bottles listed below it. What was read travels to the bottle
+batch, bottle number, year, barrel and store pick. The camera runs at up to 4K and **Take photo** keeps the sharpest of three frames; a
+barcode visible in the photo is decoded too and offered for linking. One photo is normally enough: a side photo is optional (batch and
+bottle numbers, or when no match is found), up to 3, one daily-limit use per read.
+Matching (`resolveLabel` in shop.js): only bottles from the brand or producer on the label count. One exact match (brand and expression,
+or the plain brand bottle when the label shows no expression) opens directly. Otherwise a shortlist of up to 30 same-brand bottles (one per
+distinct name, so the registry's repeated filings don't crowd it) goes to `identify` action `pick`, where a small model (`AI_PICK_MODEL`,
+default claude-haiku-5-5; not counted toward the daily limit) picks the entry that is the same product; a high or medium pick opens with
+"Identified from your label photo. Not right?". Otherwise the choices are shown with **Add "<name>"**. Tests: `tests/scanmatch.test.js`. What was read travels to the bottle
 card, to Claude's analysis, and onto a new Shelf record (batch, bottle number, proof, barrel, store pick, size).
 Logged in `ai_analyses` as `label:<uuid>`, never cached (every photo is different). Photos are not stored.
 

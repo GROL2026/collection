@@ -175,10 +175,11 @@ function scanHtml() {
   else {
     if (sc.title) h += '<p>Looks like: <b>' + esc(sc.title) + '</b> <span class="muted small">(' + esc({ upcitemdb: 'UPCitemdb', openfoodfacts: 'Open Food Facts', claude: 'Claude, web search' }[sc.source] || sc.source) + ')</span></p>';
     else h += '<p>' + (sc.limit ? 'Nobody has linked this barcode yet, and today\'s limit for Claude lookups is used up.' : 'Nobody has linked this barcode yet and the product databases don\'t know it.') + '</p>';
+    if (window.CollectionScan) h += '<div class="row" style="margin:.5rem 0"><button type="button" class="primary" data-slabel="1">Photograph the front label</button></div><p class="small muted">Claude reads the label, finds the bottle, and the barcode is remembered for next time.</p>';
     if (sc.cands && sc.cands.length) {
-      h += '<p class="small"><b>Tap the right bottle</b> and we\'ll remember this barcode for next time:</p><div class="sugs">' + sc.cands.map(function (id, i) { return sugRow(id, i); }).join('') + '</div>';
+      h += '<p class="small" style="margin-top:.6rem">Or <b>tap the right bottle</b>:</p><div class="sugs">' + sc.cands.map(function (id, i) { return sugRow(id, i); }).join('') + '</div>';
       h += '<p class="small muted" style="margin-top:.5rem">Not listed? Search below and tap the right bottle.</p>';
-    } else h += '<p class="small muted">Search below and tap the right bottle; we\'ll remember this barcode for next time.</p>';
+    } else h += '<p class="small muted">Or search below and tap the right bottle.</p>';
   }
   return h + '</div>';
 }
@@ -188,6 +189,7 @@ function labelHtml(sc) {
     '<div class="grow"><div class="row spread"><b>Label photo' + ((sc.photos || []).length > 1 ? 's (' + sc.photos.length + ')' : '') + '</b><button type="button" class="ghost small" data-scancel="1">Cancel</button></div>';
   var nph = (sc.photos || []).length, canAdd = nph > 0 && nph < 3;
   if (sc.state === 'looking') h += '<div class="aiload"><span class="dots"><i></i><i></i><i></i></span> Claude is reading the label' + (nph > 1 ? ' from ' + nph + ' photos' : '') + '\u2026</div>';
+  else if (sc.state === 'matching') h += '<p style="margin:.2rem 0">Read: <b>' + esc(sc.title) + '</b></p><div class="aiload"><span class="dots"><i></i><i></i><i></i></span> Finding it in the catalog\u2026</div>';
   else if (sc.state === 'err') h += '<p class="small">' + esc(SCANMSG[sc.e] || SCANMSG.failed) + (sc.why ? ' ' + esc(sc.why) : '') + '</p>' + (canAdd && sc.e === 'unreadable' ? '<button type="button" data-sadd="1">+ Add another photo</button>' : '');
   else {
     var L = sc.label, ln = labelLine(L), who = [L.producer, L.place].filter(Boolean).join(', ');
@@ -197,17 +199,16 @@ function labelHtml(sc) {
   }
   h += '</div></div>';
   if (sc.state === 'ready') {
-    if (canAdd && sc.label.more) h += '<div class="card tip"><b>Part of the label is out of view.</b> Batch and bottle numbers are often on the side. Turn the bottle and add a photo of it.<div class="row" style="margin-top:.5rem"><button type="button" class="primary" data-sadd="1">Add side photo</button></div></div>';
     if (sc.exact && sc.exact.length === 1) {
       h += '<p class="small"><b>Found it.</b> Tap to open; what was read goes with it:</p><div class="sugs">' + sugRow(sc.exact[0], 0) + '</div>';
       var rest = sc.cands.filter(function (id) { return id !== sc.exact[0]; });
       if (rest.length) h += '<p class="small muted" style="margin-top:.5rem">Other ' + esc(sc.label.brand || 'same-brand') + ' bottles:</p><div class="sugs">' + rest.map(function (id, i) { return sugRow(id, i + 1); }).join('') + '</div>';
     } else {
-      if (sc.title) h += '<p class="small">' + (sc.cands.length ? '<b>' + esc(sc.title) + '</b> isn\'t in the catalog under that name.' : 'No bottle like this in the catalog yet.') + '</p>' +
+      if (sc.title) h += '<p class="small">' + (sc.notit ? 'Pick the right bottle, or add it as a new one:' : sc.cands.length ? '<b>' + esc(sc.title) + '</b> isn\'t in the catalog under that name.' : 'No bottle like this in the catalog yet.') + '</p>' +
         '<div class="row"><button type="button" class="primary" data-snew="1">Add \u201c' + esc(sc.title) + '\u201d</button></div>';
       if (sc.cands.length) h += '<p class="small" style="margin-top:.6rem">Or tap the right one' + (sc.label.brand ? ' (same brand)' : '') + ':</p><div class="sugs">' + sc.cands.map(function (id, i) { return sugRow(id, i); }).join('') + '</div>';
     }
-    if (canAdd && !sc.label.more) h += '<p style="margin-top:.6rem"><button type="button" class="ghost small" data-sadd="1">+ Add another photo (side or back)</button></p>';
+    if (canAdd) h += '<p style="margin-top:.6rem"><button type="button" class="ghost small" data-sadd="1">+ Add a side or back photo</button> <span class="small muted">' + (sc.cands.length ? 'if none of these is right' : 'if the name isn\u2019t fully visible') + '</span></p>';
     h += '<p class="small muted" style="margin-top:.5rem">Not right? Search below.</p>';
   }
   return h + '</div>';
@@ -220,9 +221,10 @@ function thumbOf(data, cb) {
   img.src = data;
 }
 async function label(data, opts) {
-  var prev = opts && opts.add && ST.scan && ST.scan.kind === 'label' ? ST.scan : null;
+  opts = opts || {};
+  var prev = opts.add && ST.scan && ST.scan.kind === 'label' ? ST.scan : null;
   var photos = (prev ? (prev.photos || []).concat([data]) : [data]).slice(0, 3);
-  var sc = ST.scan = { kind: 'label', state: 'looking', t: Date.now(), thumbs: prev ? (prev.thumbs || []).slice() : [], photos: photos }; ST.q = ''; repaint();
+  var sc = ST.scan = { kind: 'label', state: 'looking', t: Date.now(), thumbs: prev ? (prev.thumbs || []).slice() : [], photos: photos, upc: opts.upc || (prev && prev.upc) || '' }; ST.q = ''; repaint();
   thumbOf(data, function (t) { if (t) sc.thumbs.push(t); if (ST.scan === sc) repaint(); });
   var sync = window.CollectionSync;
   if (!sync || !sync.signedIn()) { sc.state = 'err'; sc.e = 'signin'; return repaint(); }
@@ -231,17 +233,17 @@ async function label(data, opts) {
   if (r.status !== 200 || !r.data || !r.data.label) { sc.state = 'err'; sc.e = (r.data && r.data.error) || 'failed'; return repaint(); }
   var L = r.data.label;
   if (!L.found) { sc.state = 'err'; sc.e = 'unreadable'; sc.why = L.other || 'Try again closer, straight on, without glare.'; return repaint(); }
-  sc.label = L; sc.state = 'ready';
-  sc.title = L.full_name || ((L.brand ? L.brand + ' ' : '') + L.name);
-  var q = sc.title + (L.age && sc.title.indexOf(L.age) < 0 ? ' ' + L.age : '') + (L.producer ? ' ' + L.producer : '');
-  function settle() {
-    var m = labelCands(q, L); sc.cands = m.ids; sc.exact = m.exact;
-    /* one exact match and nothing more to read: go straight to the bottle */
-    if (m.exact.length === 1 && !L.more && L.confidence !== 'low' && A.colaReady()) { open(m.exact[0]); return true; }
-    return false;
-  }
-  if (A.colaReady()) { if (!settle()) repaint(); }
-  else { var m0 = labelCands(q, L); sc.cands = m0.ids; sc.exact = m0.exact; repaint(); A.loadCola(function () { if (ST.scan === sc && !settle()) repaint(); }); }
+  sc.label = L; sc.title = L.full_name || ((L.brand ? L.brand + ' ' : '') + L.name);
+  sc.state = 'matching'; repaint();
+  if (!A.colaReady()) await new Promise(function (ok) { A.loadCola(ok); });
+  if (opts.upcP && !sc.upc) { try { var u = await opts.upcP; if (u) sc.upc = u; } catch (e) {} }   /* a barcode seen in the photo (decoded while Claude read) */
+  if (ST.scan !== sc) return;
+  var res = await resolveLabel(L);
+  if (ST.scan !== sc) return;
+  sc.cands = res.cands; sc.exact = res.id ? [res.id] : []; sc.how = res.how; sc.why = res.why; sc.state = 'ready';
+  /* one bottle identified: go straight to it (the bottle page offers "Not right?") */
+  if (res.id) { ST.viaLabel = { id: res.id, how: res.how, why: res.why, cands: res.cands, label: L, title: sc.title, upc: sc.upc, photos: sc.photos, thumbs: sc.thumbs }; open(res.id); return; }
+  repaint();
 }
 /* ---- matching a label read to the catalog: only bottles from the brand or producer on the label; "exact" = also the expression ---- */
 var LGEN = { whiskey: 1, whisky: 1, bourbon: 1, rye: 1, straight: 1, kentucky: 1, tennessee: 1, american: 1, distillery: 1, distilling: 1, distillers: 1, distilled: 1, company: 1,
@@ -265,6 +267,8 @@ function exactOk(b, L) {
   var bn = nums(b.name + ' ' + (b.age || '')), ln = nums((L.age || '') + ' ' + (L.name || ''));
   if (ln.some(function (n) { return bn.indexOf(n) < 0; })) return false;
   var nw = sigw(L.name), hay = S.words(b.name).map(stem);
+  /* no expression on the label (the brand's flagship, e.g. "Old Bourbon County"): the bottle whose name is just the brand */
+  if (!nw.length && !ln.length) { var brw = sigw(L.brand), own = sigw(b.name); return brw.length > 0 && own.length > 0 && own.every(function (w) { return brw.indexOf(w) >= 0; }); }
   if (nw.length && nw.every(function (w) { return hay.indexOf(w) >= 0; })) return true;
   if (b.src === 'cola') return false;
   var all = [L.brand, L.producer, L.name, L.full_name, L.age, L.other].join(' '), lw = sigw(all), lnum = nums(all), bw = sigw(b.name);
@@ -283,7 +287,11 @@ function labelCands(q, L) {
   var gids = kn.map(function (id) { var b = A.bottle(id), gg = b && guideOf(b); return gg && gg.id !== id ? gg.id : null; }).filter(Boolean);
   kn = kn.filter(function (id) { return gids.indexOf(id) < 0; });
   reg = reg.filter(function (id) { var b = A.bottle(id), gg = b && guideOf(b); return b && !(gg && (kn.indexOf(gg.id) >= 0 || gids.indexOf(gg.id) >= 0)); });
-  var all = kn.concat(reg).filter(function (id, i, a) { return A.bottle(id) && a.indexOf(id) === i; });
+  var seen = {}, all = kn.concat(reg).filter(function (id, i, a) {
+    var b = A.bottle(id); if (!b || a.indexOf(id) !== i) return false;
+    var k = sigw(b.name).sort().join(' '); if (b.src === 'cola' && seen[k]) return false;   /* "Wild Turkey Rare Breed" filed twice: show it once */
+    seen[k] = 1; return true;
+  });
   var ids = all.filter(function (id) { return brandOk(A.bottle(id), L); });
   if (!ids.length) ids = all.filter(function (id) { return brandOk(A.bottle(id), L, true); });   /* brand misread: fall back to the producer */
   var ex = ids.filter(function (id) { return exactOk(A.bottle(id), L); });
@@ -293,6 +301,39 @@ function labelCands(q, L) {
   if (ex.length > 1) { var kx = ex.filter(cur); if (kx.length === 1) ex = kx; }
   if (ex.length > 1) { var px = ex.filter(function (id) { return placeOk(A.bottle(id), L); }); if (px.length === 1) ex = px; }
   return { ids: ids.slice(0, 6), exact: ex };
+}
+/* A wider shortlist for Claude to choose from: the title match, plus every same-brand bottle found by the brand alone (labels
+   that show only the brand, or registry names full of filing notes). One entry per distinct name, curated bottles first. */
+function shortlist(q, L) {
+  var kn = S.matchTitle(known(), q, { limit: 10 }).map(function (r) { return r.ref; }), rl = registry() || [];
+  var reg = S.matchTitle(rl, q, { limit: 30, fuzzy: false, strict: true }).map(function (r) { return r.ref; });
+  if (L.brand) reg = reg.concat(S.matchTitle(rl, L.brand + (L.name ? ' ' + L.name : ''), { limit: 20, fuzzy: false }).map(function (r) { return r.ref; }));
+  var seen = {}, all = kn.concat(reg).filter(function (id, i, a) {
+    var b = A.bottle(id); if (!b || a.indexOf(id) !== i) return false;
+    var k = sigw(b.name).sort().join(' '); if (seen[k]) return false; seen[k] = 1; return true;
+  });
+  var ids = all.filter(function (id) { return brandOk(A.bottle(id), L); });
+  if (!ids.length) ids = all.filter(function (id) { return brandOk(A.bottle(id), L, true); });
+  return ids.slice(0, 30);
+}
+function candInfo(id) {
+  var b = A.bottle(id), g = guideOf(b);
+  return { id: id, name: b.name, brand: b.brand || '', place: b.place || '', years: b.y1 ? String(b.y1) + (b.y2 && b.y2 !== b.y1 ? '-' + b.y2 : '') : '', rated: b.src !== 'cola' || !!g };
+}
+/* What bottle is this label? 1) one clear catalog match by the rules above; 2) otherwise Claude picks from the shortlist.
+   Resolves to { id (or null), cands (ids to offer), how: 'exact'|'ai'|'' , why }. Needs the registry loaded. */
+async function resolveLabel(L) {
+  var title = L.full_name || ((L.brand ? L.brand + ' ' : '') + L.name);
+  var q = title + (L.age && title.indexOf(L.age) < 0 ? ' ' + L.age : '') + (L.producer ? ' ' + L.producer : '');
+  var m = labelCands(q, L);
+  if (m.exact.length === 1 && L.confidence !== 'low') return { id: m.exact[0], cands: m.ids, how: 'exact', why: '' };
+  var sl = shortlist(q, L), sync = window.CollectionSync;
+  if (!sl.length || !sync || !sync.signedIn()) return { id: null, cands: m.ids, how: '', why: '' };
+  var r = await sync.identify({ action: 'pick', label: L, cands: sl.map(candInfo) });
+  var pk = r.status === 200 && r.data && r.data.pick ? r.data.pick : null;
+  var cands = (pk && pk.id ? [pk.id] : []).concat(m.ids, sl).filter(function (id, i, a) { return a.indexOf(id) === i; }).slice(0, 6);
+  if (pk && pk.id && pk.confidence !== 'low') return { id: pk.id, cands: cands, how: 'ai', why: pk.why || '' };
+  return { id: null, cands: cands, how: '', why: pk && pk.why || '' };
 }
 /* a bottle the catalog doesn't have yet, made from what was read */
 function newFromLabel(sc) {
@@ -334,16 +375,24 @@ async function lookup(code) {
   if (sc.title && !A.colaReady()) A.loadCola(function () { if (ST.scan === sc) { sc.cands = scanCands(sc.title); repaint(); } });
 }
 /* the first bottle opened after a scan is the answer: remember the barcode for everyone */
+/* A barcode is linked to a bottle only when someone says so on the bottle page ("Yes, remember it"): opening a bottle while a scan
+   waits used to save the link by itself, and wrong links (misreads, browsing) were then shared with everyone. */
 function linkScan(id) {
-  var sc = ST.scan; if (!sc || sc.state === 'looking') return;
-  if (sc.kind === 'label') { if (sc.label) ST.labelFor[id] = sc.label; ST.scan = null; return; }   /* label details travel with the bottle */
-  if (!sc.upc) { ST.scan = null; return; }
-  if (Date.now() - (sc.t || 0) > 5 * 60e3) { ST.scan = null; return; }   /* a scan left pending for 5 minutes is stale */
-  ST.scan = null; ST.lastScan = { upc: sc.upc, id: id };
-  var b = A.bottle(id), sync = window.CollectionSync;
-  if (!b || !sync || !sync.signedIn()) return;
-  sync.identify({ action: 'save', upc: sc.upc, bottle_id: id, name: b.name, brand: b.brand || '', title: sc.title || '' }).then(function (r) {
-    A.toast(r.status === 200 ? 'Barcode saved: next scan opens ' + b.name : r.data && r.data.error === 'friend' ? 'Only household members can save barcodes.' : 'Couldn\'t save the barcode.');
+  var sc = ST.scan, vl = ST.viaLabel;
+  if (vl && vl.id !== id) ST.viaLabel = null;
+  if (!sc || sc.state === 'looking' || sc.state === 'matching') { if (vl && vl.id === id) { ST.labelFor[id] = vl.label; if (vl.upc) ST.pendLink = { upc: vl.upc, id: id, title: vl.title, t: Date.now() }; ST.scan = null; } return; }
+  if (sc.kind === 'label') { if (sc.label) ST.labelFor[id] = sc.label; if (sc.upc) ST.pendLink = { upc: sc.upc, id: id, title: sc.title || '', t: Date.now() }; ST.scan = null; return; }
+  if (!sc.upc || Date.now() - (sc.t || 0) > 5 * 60e3) { ST.scan = null; return; }   /* a scan left pending for 5 minutes is stale */
+  ST.scan = null; ST.pendLink = { upc: sc.upc, id: id, title: sc.title || '', t: Date.now() };
+}
+function saveLink() {
+  var pl = ST.pendLink; if (!pl) return;
+  var b = A.bottle(pl.id), sync = window.CollectionSync;
+  ST.pendLink = null; ST.lastScan = { upc: pl.upc, id: pl.id };
+  if (!b || !sync || !sync.signedIn()) return A.render();
+  A.render();
+  sync.identify({ action: 'save', upc: pl.upc, bottle_id: pl.id, name: b.name, brand: b.brand || '', title: pl.title || '' }).then(function (r) {
+    A.toast(r.status === 200 ? 'Barcode remembered: next scan opens ' + b.name : r.data && r.data.error === 'friend' ? 'Only household members can save barcodes.' : 'Couldn\'t save the barcode.');
   });
 }
 /* ranked ids for a query (guide + your bottles, then the label registry once loaded); used by the add-to-collection dialog */
@@ -353,7 +402,7 @@ function find(q, n) {
   var m = merged(q, n, n);
   return { ids: m.known.concat(m.labels, m.near), total: m.knTotal + m.labTotal, loading: m.loading };
 }
-window.CollectionShop = { lookup: lookup, find: find, label: label, labelFor: function (id) { return ST.labelFor[id] || null; }, labelCands: labelCands, scanCands: scanCands, labelLine: labelLine,
+window.CollectionShop = { resolveLabel: resolveLabel, lookup: lookup, find: find, label: label, labelFor: function (id) { return ST.labelFor[id] || null; }, labelCands: labelCands, scanCands: scanCands, labelLine: labelLine,
   newFromLabel: function (L, title) { return newFromLabel({ label: L, title: title }); },
   profile: function () { return P.forAI(P.get()); },
   search: function (q) { ST.q = String(q || ''); ST.scan = null; if (location.hash === '#/bottles') A.render(); else location.hash = '#/bottles'; },
@@ -485,6 +534,10 @@ function viewBottle(id) {
   var call = ai && CALL[ai.call] ? ai.call : q.call, head = ai ? ai.headline : q.head, why = ai ? ai.why : q.why, s = A.mine(id), hs = A.state(id);
   var h = '<div data-shop class="shop sb"><div class="crumb"><a href="#/bottles">\u2190 Search</a></div><h1 class="bname">' + esc(b.name) + '</h1><div class="meta">' + esc(meta(b, g)) + '</div>';
   if (LB) h += '<div class="lchips" style="margin-top:.4rem"><span class="small muted">From your label photo:</span>' + labelLine(LB).split(' \u00b7 ').map(function (x) { return '<span class="tag">' + esc(x) + '</span>'; }).join('') + '</div>';
+  var vl = ST.viaLabel;
+  if (vl && vl.id === id) h += '<p class="small muted">Identified from your label photo' + (vl.how === 'ai' && vl.why ? ': ' + esc(vl.why) : '') + '. <button type="button" class="linkbtn" data-snotit="1">Not right? Pick another</button></p>';
+  var pl = ST.pendLink;
+  if (pl && pl.id === id) h += '<div class="card tip"><b>Is this the bottle with barcode ' + esc(fmtUpc(pl.upc)) + '?</b><p class="small muted" style="margin:.2rem 0 .5rem">Say yes and the next scan of that barcode opens this bottle, for everyone using the site.</p><div class="row"><button type="button" class="primary" data-slinkyes="1">Yes, remember it</button><button type="button" class="ghost" data-slinkno="1">No</button></div></div>';
   /* actions */
   var shx = A.shelfOn() ? A.shelfOf(id) : null;
   h += '<div class="sact"><button class="tg own big' + (hs === 'own' ? ' on' : '') + '" data-act="own" data-b="' + esc(id) + '">' + (shx ? (shx.n ? '\u2713 On shelf (' + shx.n + ')' : 'Add to shelf') : hs === 'own' ? '\u2713 Have it' : 'Have it') + '</button>' +
@@ -590,7 +643,7 @@ A.after(function (p) {
   if (p[2]) {
     var id = decodeURIComponent(p[2]);
     if (!A.bottle(id)) return;
-    if (ST.scan && ST.scan.state !== 'looking') { linkScan(id); ST.scan = null; A.render(); return; }   /* opened from the browse list while a scan waits: link it, redraw with the note */
+    if (ST.scan && ST.scan.state !== 'looking' && ST.scan.state !== 'matching') { linkScan(id); ST.scan = null; A.render(); return; }   /* opened from the browse list while a scan waits: ask on the bottle page */
     var rec = lsGet(RKEY, []).filter(function (x) { return x !== id; }); rec.unshift(id); lsSet(RKEY, rec.slice(0, 12));
     if (!ST.ai[id] || ST.ai[id].k !== aiKey(id, ST.price[id] || '')) {
       var c = aiCacheGet(aiKey(id, ST.price[id] || ''));
@@ -623,7 +676,11 @@ document.addEventListener('change', function (e) {
   var y = window.scrollY; $('#app').innerHTML = viewBottle(id); window.scrollTo(0, y);
 });
 document.addEventListener('click', function (e) {
-  var t = e.target.closest('[data-sopen],[data-sclear],[data-smore],[data-sknall],[data-sask],[data-sprof],[data-scancel],[data-srescan],[data-sadd],[data-snew]'); if (!t) return;
+  var t = e.target.closest('[data-sopen],[data-sclear],[data-smore],[data-sknall],[data-sask],[data-sprof],[data-scancel],[data-srescan],[data-sadd],[data-snew],[data-slabel],[data-slinkyes],[data-slinkno],[data-snotit]'); if (!t) return;
+  if (t.dataset.slabel) { var bs = ST.scan; if (bs && bs.upc && window.CollectionScan) window.CollectionScan.open({ mode: 'label', upc: bs.upc }); return; }
+  if (t.dataset.slinkyes) { saveLink(); return; }
+  if (t.dataset.slinkno) { var pn = ST.pendLink; ST.pendLink = null; if (pn) { ST.scan = { upc: pn.upc, state: 'ready', title: '', cands: [], t: Date.now() }; ST.q = ''; location.hash = '#/bottles'; } else A.render(); return; }
+  if (t.dataset.snotit) { var v = ST.viaLabel; ST.viaLabel = null; ST.pendLink = null; if (v) { ST.scan = { kind: 'label', state: 'ready', notit: true, t: Date.now(), label: v.label, title: v.title, cands: v.cands.filter(function (x) { return x !== v.id; }), exact: [], upc: v.upc, photos: v.photos || [], thumbs: v.thumbs || [] }; ST.q = ''; location.hash = '#/bottles'; } return; }
   if (t.dataset.sadd) { if (ST.scan && ST.scan.kind === 'label' && window.CollectionScan) window.CollectionScan.open({ side: true }); return; }
   if (t.dataset.snew) { var sc0 = ST.scan; if (sc0 && sc0.kind === 'label' && sc0.label) { var nid = newFromLabel(sc0); A.toast('Added to the catalog: ' + sc0.title); open(nid); } return; }
   if (t.dataset.scancel) { ST.scan = null; paintResults(); return; }

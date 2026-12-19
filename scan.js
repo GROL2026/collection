@@ -7,7 +7,7 @@
 'use strict';
 if (typeof document === 'undefined') return;
 var ZX_SRC = 'vendor/zxing-browser-0.2.1.min.js', FORMATS = ['upc_a', 'ean_13', 'upc_e', 'ean_8'];
-var dlg, video, stream, track, caps = {}, torchOn = false, timer, zxControls, zxReader, done = false, SIDE = false, INV = false;   /* SIDE: adding a side/back photo to the label just read; INV: Shelf inventory mode (results go to the Shelf, no analysis) */
+var dlg, video, stream, track, caps = {}, torchOn = false, timer, zxControls, zxReader, done = false, SIDE = false, INV = false, UPC = '', LAST = { code: '', n: 0, t: 0 };   /* UPC: a barcode already scanned, waiting for its label photo; LAST: live reads must agree twice */   /* SIDE: adding a side/back photo to the label just read; INV: Shelf inventory mode (results go to the Shelf, no analysis) */
 var MKEY = 'collection.scan.mode', MODE = 'barcode';   /* 'barcode' (wide guide, reads by itself) or 'label' (tall guide, take a photo) */
 try { if (localStorage.getItem(MKEY) === 'label') MODE = 'label'; } catch (e) {}
 function $(s, e) { return (e || document).querySelector(s); }
@@ -135,19 +135,40 @@ async function stillDecode(img) {
 }
 /* label photo from the live camera: keep only what is inside the tall guide box (plus a little margin), so the label
    fills the picture even with the bottle at a comfortable distance */
-function shootVideo() { var r = boxRect(0.07); shoot(video, r.w, r.h, r.x, r.y); }
+/* Taking three frames over ~0.3 s and keeping the sharpest avoids the shake from tapping the button, the main cause of
+   "too blurry to read" on the small print (proof, batch). */
+var shooting = false;
+function sharpness(src, r) {
+  var c = toCanvas(src, r, 320, false, 1), g = c.getContext('2d', { willReadFrequently: true }), d = g.getImageData(0, 0, c.width, c.height).data, w = c.width, s = 0;
+  for (var y = 1; y < c.height - 1; y += 2) for (var x = 1; x < w - 1; x += 2) {
+    var i = (y * w + x) * 4, v = d[i + 1], dx = d[i + 5] - v, dy = d[i + w * 4 + 1] - v; s += dx * dx + dy * dy;
+  }
+  return s;
+}
+function shootVideo() {
+  if (shooting || done) return;
+  shooting = true; msg('Hold still\u2026');
+  var r = boxRect(0.07), best = null, bestS = -1, k = 0;
+  (function grab() {
+    var c = document.createElement('canvas'); c.width = Math.round(r.w); c.height = Math.round(r.h);
+    c.getContext('2d').drawImage(video, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
+    var sc = sharpness(c, { x: 0, y: 0, w: c.width, h: c.height }); if (sc > bestS) { bestS = sc; best = c; }
+    if (++k < 3 && stream) return setTimeout(grab, 150);
+    shooting = false; shoot(best, best.width, best.height);
+  })();
+}
 /* scale to at most 2000 px on the long side (enough to read small print) and hand it over as JPEG */
 function shoot(src, w, h, sx, sy) {
   if (done || !w || !h) return;
   var k = Math.min(1, 2000 / Math.max(w, h)), c = document.createElement('canvas');
   c.width = Math.round(w * k); c.height = Math.round(h * k);
   c.getContext('2d').drawImage(src, sx || 0, sy || 0, w, h, 0, 0, c.width, c.height);
-  var data = c.toDataURL('image/jpeg', 0.85);
+  var data = c.toDataURL('image/jpeg', 0.88), o = { add: SIDE, upc: UPC, upcP: UPC ? null : decodeStill(c) };
   done = true;
   try { if (navigator.vibrate) navigator.vibrate(40); } catch (e) {}
   close();
-  if (INV && window.CollectionShelf && window.CollectionShelf.invLabel) window.CollectionShelf.invLabel(data, { add: SIDE });
-  else if (window.CollectionShop) window.CollectionShop.label(data, { add: SIDE });
+  if (INV && window.CollectionShelf && window.CollectionShelf.invLabel) window.CollectionShelf.invLabel(data, o);
+  else if (window.CollectionShop) window.CollectionShop.label(data, o);
 }
 function msg(t) { var m = $('#scmsg', dlg); if (m) m.textContent = t; }
 function stop() {
@@ -166,6 +187,28 @@ function found(code) {
   close();
   if (INV && window.CollectionShelf && window.CollectionShelf.invBarcode) window.CollectionShelf.invBarcode(code);
   else if (window.CollectionShop) window.CollectionShop.lookup(code);
+}
+/* A live read counts only when the same number comes twice within 2 s: curved, shiny bottle labels make the decoder misread a
+   digit or two now and then, and some misreads still pass the check digit (Weller 12 was saved under two numbers that way). */
+function hit(code) {
+  var now = Date.now();
+  if (code === LAST.code && now - LAST.t < 2000) LAST.n++; else LAST = { code: code, n: 1, t: now };
+  LAST.t = now;
+  if (LAST.n >= 2) { found(code); return true; }
+  return false;
+}
+/* any barcode in a still picture (a label photo often shows the back-label barcode), or '' */
+async function decodeStill(c) {
+  try {
+    if ('BarcodeDetector' in window) {
+      var rs = await new window.BarcodeDetector({ formats: FORMATS }).detect(c);
+      for (var i = 0; i < rs.length; i++) if (valid(rs[i].rawValue)) return rs[i].rawValue;
+    }
+    if (!window.ZXingBrowser) return '';   /* don't download the decoder just for this */
+    if (!zxReader) zxReader = new window.ZXingBrowser.BrowserMultiFormatOneDReader(new Map([[3, true]]));
+    for (var t = 0; t < 2; t++) { var x = zxTry(toCanvas(c, { x: 0, y: 0, w: c.width, h: c.height }, 1600, t === 1, 1)); if (x && valid(x)) return x; }
+  } catch (e) {}
+  return '';
 }
 function loadZX() {
   return new Promise(function (ok, no) {
@@ -186,12 +229,12 @@ async function native() {
     timer = setInterval(function () {
       if (busy || done || MODE !== 'barcode' || !video || video.readyState < 2 || !video.videoWidth) return;
       busy = true; n++;
-      var slow = Date.now() - t0 > 3500, src = video;
-      if (n % 2 === 0) src = toCanvas(video, boxRect(0.12), 1600, false, 1);
+      var slow = Date.now() - t0 > 3500;
+      var src = n % 2 === 0 ? toCanvas(video, boxRect(0.12), 1600, false, 1) : toCanvas(video, { x: 0, y: 0, w: video.videoWidth, h: video.videoHeight }, 1600, false, 1);   /* the camera now runs at up to 4K: hand the detector a smaller picture */
       if (slow && !tipped) { tipped = true; msg('Hold steady about a hand\u2019s width away' + (caps.torch ? '; tap Light if it\u2019s dim' : '') + '. Sideways is fine.'); }
       det.detect(src).then(function (rs) {
-        for (var i = 0; i < rs.length; i++) if (valid(rs[i].rawValue) || /^[01]\d{7}$/.test(rs[i].rawValue)) { busy = false; return found(rs[i].rawValue); }
-        if (slow && zxReader && n % 3 === 0) { var t = zxTry(toCanvas(video, boxRect(0.12), 1280, (n % 6) === 0, 0)); if (t) { busy = false; return found(t); } }
+        for (var i = 0; i < rs.length; i++) if (valid(rs[i].rawValue) || /^[01]\d{7}$/.test(rs[i].rawValue)) { busy = false; if (hit(rs[i].rawValue)) return; break; }
+        if (slow && zxReader && n % 3 === 0) { var t = zxTry(toCanvas(video, boxRect(0.12), 1280, (n % 6) === 0, 0)); if (t) { busy = false; if (hit(t)) return; } }
         busy = false;
       }).catch(function () { busy = false; });
     }, 130);
@@ -212,20 +255,20 @@ async function zxing() {
     try {
       var r = boxRect(0.12), t = zxTry(toCanvas(video, r, 1280, (n++ % 2) === 1, 0));
       if (!t && n % 4 === 0) t = zxTry(toCanvas(video, { x: 0, y: 0, w: video.videoWidth, h: video.videoHeight }, 1280, (n % 8) === 0, 1));   /* now and then, the whole frame, straight or turned */
-      if (t) found(t);
+      if (t) hit(t);
     } finally { busy = false; }
   }, 120);
 }
 async function open(opts) {
-  SIDE = !!(opts && opts.side); INV = !!(opts && opts.inventory);
-  if (INV && !SIDE && opts.mode) MODE = opts.mode;
-  ui(); done = false;
+  SIDE = !!(opts && opts.side); INV = !!(opts && opts.inventory); UPC = (opts && opts.upc) || '';
+  if (!SIDE && opts && opts.mode) MODE = opts.mode;
+  ui(); done = false; shooting = false; LAST = { code: '', n: 0, t: 0 };
   if (SIDE) MODE = 'label';
   $('#sccode', dlg).value = '';
   setMode(MODE);
   if (!dlg.open) dlg.showModal();
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
   } catch (e) {
     dlg.classList.add('nocam');
     msg(e && e.name === 'NotAllowedError' ? 'Camera blocked: allow camera access for this site in your browser settings. Meanwhile, Front label takes a photo, or type the barcode number.' : 'No live camera here. Front label takes a photo, or type the barcode number.');

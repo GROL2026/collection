@@ -10,7 +10,7 @@ if (!A || !S || !P) return;
 var esc = A.esc, money = A.money;
 var $ = function (s) { return document.querySelector(s); };
 var RKEY = 'collection.shop.recent', AKEY = 'collection.shop.ai', TTL = 7 * 864e5;
-var ST = { q: '', hi: 0, price: {}, ai: {}, regOpen: false, scan: null, lastScan: null, labelFor: {} };
+var ST = { q: '', hi: 0, price: {}, ai: {}, regOpen: false, regN: 8, knOpen: false, scan: null, lastScan: null, labelFor: {} };
 var KN = { n: -1, list: [] }, REG = { list: null, building: false };
 
 function lsGet(k, d) { try { var v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }
@@ -48,7 +48,7 @@ function known() {
   KN.n = l.length;
   KN.list = l.map(function (b) {
     var g = A.guide(b.id), boost = (b.src === 'cola' ? 1 : 2) + (g && (g.rel === 'core' || g.rel === 'sb') ? 1.5 : 0) + (g ? 0.5 : 0);
-    return S.entry(b.id, [b.name, b.brand, b.producer, b.year || ''], g ? g.al : null, boost);
+    return S.entry(b.id, [b.name, b.brand, b.producer, b.year || '', S.catWords(b.cat || (g && g.c))], g ? g.al : null, boost);
   });
   return KN.list;
 }
@@ -57,7 +57,7 @@ function registry() {
   if (!A.colaReady()) { A.loadCola(function () { if (location.hash === '#/bottles' && ST.q) paintResults(); }); return null; }
   if (REG.building) return null;
   REG.building = true;
-  REG.list = A.cola().map(function (c) { return S.entry(c.id, [c.name, c.brand, c.place], null, 0); });
+  REG.list = A.cola().map(function (c) { return S.entry(c.id, [c.name, c.brand, c.place, S.catWords(c.cat), c.y1 ? String(c.y1) : '', c.y2 && c.y2 !== c.y1 ? String(c.y2) : ''], null, 0); });
   return REG.list;
 }
 function meta(b, g) {
@@ -88,21 +88,40 @@ function results() { return scanHtml() + results0(); }
 function results0() {
   var q = ST.q.trim();
   if (!q) return emptyState();
-  var kn = S.rank(known(), q, { limit: 12 }), ids = kn.map(function (r) { return r.ref; }), names = {};
+  var kn = S.rank(known(), q, { limit: ST.knOpen ? 500 : 12 }), ids = kn.map(function (r) { return r.ref; }), names = {};
   ids.forEach(function (id) { var b = A.bottle(id); if (b) names[S.norm(b.name)] = 1; });
-  var reg = [], rl = q.length >= 3 ? registry() : null;
-  if (rl) reg = S.rank(rl, q, { limit: ST.regOpen ? 25 : 4, fuzzy: false }).map(function (r) { return r.ref; })
-    .filter(function (id) { var b = A.bottle(id), gg = b && guideOf(b); return b && ids.indexOf(id) < 0 && !names[S.norm(b.name)] && !(gg && ids.indexOf(gg.id) >= 0); });
-  LAST = (ST.scan && ST.scan.cands ? ST.scan.cands : []).concat(ids, reg);
+  var reg = [], regAll = null, rl = q.length >= 3 ? registry() : null;
+  /* registry rows that repeat a known bottle are hidden, so ask for extra and trim to the page size after */
+  if (rl) {
+    regAll = S.rank(rl, q, { limit: ST.regN + 40, fuzzy: false, nearLimit: 6 });
+    var dup = function (id) { var b = A.bottle(id), gg = b && guideOf(b); return !b || ids.indexOf(id) >= 0 || names[S.norm(b.name)] || (gg && ids.indexOf(gg.id) >= 0); };
+    reg = regAll.map(function (r) { return r.ref; }).filter(function (id) { return !dup(id); }).slice(0, ST.regN);
+  }
+  var regTotal = regAll ? regAll.total : 0;
+  /* nothing matches every word: show bottles that match the brand and most of the rest */
+  var near = [];
+  if (kn.total + regTotal < 3) {
+    var seen = {}; ids.concat(reg).forEach(function (id) { seen[id] = 1; });
+    near = kn.near.concat(regAll ? regAll.near : []).map(function (r) { return r.ref; }).filter(function (id) { if (seen[id] || !A.bottle(id)) return false; seen[id] = 1; return true; }).slice(0, 8);
+  }
+  LAST = (ST.scan && ST.scan.cands ? ST.scan.cands : []).concat(ids, reg, near);
   var h = '';
-  if (kn.length) h += '<p class="muted small skey">Number = collectability, 0\u2013100</p><div class="sugs">' + ids.map(sugRow).join('') + '</div>';
+  if (kn.length) {
+    h += '<p class="muted small skey">' + (kn.total > 1 ? kn.total + ' bottles in the guide and your collections. ' : '') + 'Number = collectability, 0\u2013100</p><div class="sugs">' + ids.map(sugRow).join('') + '</div>';
+    if (kn.total > kn.length) h += '<button type="button" class="ghost small" data-sknall="1">Show all ' + kn.total + '</button>';
+  }
   if (reg.length) {
-    h += '<h2 class="regh">From the federal label registry</h2><p class="muted small" style="margin-top:-.3rem">Every approved label. No built-in rating, but Claude can still analyse one when you open it.</p><div class="sugs">' +
+    h += '<h2 class="regh">From the federal label registry <span class="muted small">(' + regTotal + ' label' + (regTotal === 1 ? '' : 's') + ' match)</span></h2><p class="muted small" style="margin-top:-.3rem">Every approved label. No built-in rating, but Claude can still analyse one when you open it.</p><div class="sugs">' +
       reg.map(function (id, j) { return sugRow(id, ids.length + j); }).join('') + '</div>';
-    if (!ST.regOpen) h += '<button type="button" class="ghost small" data-smore="1">More registry matches</button>';
+    if (regAll.total > ST.regN) h += '<button type="button" class="ghost small" data-smore="1">Show more registry matches</button>';
   } else if (q.length >= 3 && !rl && !A.colaReady()) h += '<p class="muted small">Searching the label registry\u2026</p>';
-  if (!kn.length && !reg.length && (A.colaReady() || q.length < 3)) h += '<div class="empty">No match for \u201c' + esc(q) + '\u201d. Check the spelling or try fewer words (brand + one word works best).' +
+  if (near.length) {
+    h += '<h2 class="regh">Close matches</h2><p class="muted small" style="margin-top:-.3rem">Nothing matches every word. These match the brand and most of what you typed.</p><div class="sugs">' +
+      near.map(function (id, j) { return sugRow(id, ids.length + reg.length + j); }).join('') + '</div>';
+  }
+  if (!kn.length && !reg.length && !near.length && (A.colaReady() || q.length < 3)) h += '<div class="empty">No match for \u201c' + esc(q) + '\u201d. Check the spelling or try fewer words (brand + one word works best).' +
     '<div style="margin-top:.6rem"><button type="button" data-act="new-bottle">Add it as a new bottle</button></div></div>';
+  else if (q.length >= 3 && A.colaReady()) h += '<p class="small muted" style="margin-top:1rem">Not the one? <button type="button" class="ghost small" data-act="new-bottle">Add it as a new bottle</button></p>';
   return h;
 }
 function emptyState() {
@@ -569,7 +588,7 @@ function open(id) { ST.hi = 0; linkScan(id); location.hash = '#/bottles/' + enco
 
 /* ---------- events ---------- */
 document.addEventListener('input', function (e) {
-  if (e.target.id === 'sq') { ST.q = e.target.value; ST.hi = 0; ST.regOpen = false; paintResults(); }
+  if (e.target.id === 'sq') { ST.q = e.target.value; ST.hi = 0; ST.regOpen = false; ST.regN = 8; ST.knOpen = false; paintResults(); }
 });
 document.addEventListener('keydown', function (e) {
   if (e.target.id !== 'sq') return;
@@ -586,14 +605,15 @@ document.addEventListener('change', function (e) {
   var y = window.scrollY; $('#app').innerHTML = viewBottle(id); window.scrollTo(0, y);
 });
 document.addEventListener('click', function (e) {
-  var t = e.target.closest('[data-sopen],[data-sclear],[data-smore],[data-sask],[data-sprof],[data-scancel],[data-srescan],[data-sadd],[data-snew]'); if (!t) return;
+  var t = e.target.closest('[data-sopen],[data-sclear],[data-smore],[data-sknall],[data-sask],[data-sprof],[data-scancel],[data-srescan],[data-sadd],[data-snew]'); if (!t) return;
   if (t.dataset.sadd) { if (ST.scan && ST.scan.kind === 'label' && window.CollectionScan) window.CollectionScan.open({ side: true }); return; }
   if (t.dataset.snew) { var sc0 = ST.scan; if (sc0 && sc0.kind === 'label' && sc0.label) { var nid = newFromLabel(sc0); A.toast('Added to the catalog: ' + sc0.title); open(nid); } return; }
   if (t.dataset.scancel) { ST.scan = null; paintResults(); return; }
   if (t.dataset.srescan) { var ls = ST.lastScan; if (ls) { ST.scan = { upc: ls.upc, state: 'ready', title: '', cands: [], t: Date.now() }; ST.q = ''; location.hash = '#/bottles'; } return; }
   if (t.dataset.sopen) { e.preventDefault(); open(t.dataset.sopen); }
   else if (t.dataset.sclear) { ST.q = ''; var i = $('#sq'); if (i) { i.value = ''; i.focus(); } paintResults(); }
-  else if (t.dataset.smore) { ST.regOpen = true; paintResults(); }
+  else if (t.dataset.smore) { ST.regOpen = true; ST.regN += 40; paintResults(); }
+  else if (t.dataset.sknall) { ST.knOpen = true; paintResults(); }
   else if (t.dataset.sask) { var pi = $('#sp'); if (pi) ST.price[t.dataset.sask] = pi.value; ask(t.dataset.sask, !!t.dataset.sfresh); }
   else if (t.dataset.sprof) { setTimeout(function () { var c = $('#profile'); if (c) c.scrollIntoView({ block: 'start' }); }, 60); }
 });

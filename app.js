@@ -62,6 +62,19 @@ function adopt(id) {
   rebuild(); save(); return true;
 }
 
+/* Another tab or window of this site saved: take its data, or the two copies undo each other's changes on every sync
+   (an addition in one tab is seen as a deletion by the other). Returns true when the data changed. */
+function fromStorage() {
+  var raw; try { raw = localStorage.getItem(KEY); } catch (e) { return false; }
+  if (!raw || raw === LASTRAW) return false;
+  try { var o = JSON.parse(raw); if (!o || o.v !== 1) return false; U = stableIds(Object.assign(blankU(), o)); } catch (e) { return false; }
+  LASTRAW = raw; SHV++; rebuild();
+  var ae = document.activeElement;
+  if ($('#dlg').open || (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))) DIRTY = true; else render();
+  return true;
+}
+var LASTRAW = null;
+window.addEventListener('storage', function (e) { if (e.key === KEY && U) fromStorage(); });
 function blankU() { return { v: 1, bottles: {}, colls: {}, customBottles: [], customColls: [], extra: {}, budget: 0, cedits: {}, shelf: {} }; }
 /* Registry bottles used to have ids made from their name ('c-old-forester-...'); they now have stable ids (ids.js).
    Any adopted registry bottle still on an old id is moved to its stable id, everywhere it is referenced. */
@@ -77,7 +90,7 @@ function loadU() {
   } catch (e) {}
   return blankU();
 }
-function save() { SHV++; try { localStorage.setItem(KEY, JSON.stringify(U)); } catch (e) { toast('Could not save - browser storage is blocked.'); } try { window.dispatchEvent(new Event('collection:saved')); } catch (e) {} }
+function save() { SHV++; try { LASTRAW = JSON.stringify(U); localStorage.setItem(KEY, LASTRAW); } catch (e) { toast('Could not save - browser storage is blocked.'); } try { window.dispatchEvent(new Event('collection:saved')); } catch (e) {} }
 
 /* Handbook collections are a starting point: U.cedits[id] holds the household's edits on top of them
    (text fields, goals, removed bottles, per-bottle scope/role, hidden). Custom collections are edited in place. */
@@ -182,6 +195,11 @@ var tt;
 function toast(m) { var t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(function () { t.classList.remove('show'); }, 2600); }
 function openDlg(html) { var d = $('#dlg'); d.innerHTML = html; if (!d.open) d.showModal(); }
 function closeDlg() { var d = $('#dlg'); if (d.open) d.close(); }
+/* changes made inside a dialog redraw the page once, after it closes, so nothing flashes behind it */
+var DIRTY = false;
+function later() { DIRTY = true; }
+function hookDlg() { var d = $('#dlg'); if (!d) return false; d.addEventListener('close', function () { if (DIRTY) { DIRTY = false; render(); } }); return true; }
+if (!hookDlg()) document.addEventListener('DOMContentLoaded', hookDlg);
 
 /* ---------- views ---------- */
 function setNav(n) { $$('#nav a').forEach(function (a) { a.classList.toggle('on', a.dataset.nav === n); }); }
@@ -516,36 +534,46 @@ function shelfBlock(id) {
     '<button type="button" data-act="sh-add" data-b="' + esc(id) + '">+ Add a bottle to the shelf</button>';
 }
 function addToCollDlg(id) {
-  var b = BM.get(id);
-  var list = allColls().sort(function (a, b) { return a.name.localeCompare(b.name); });
-  openDlg('<form data-form="addcoll" data-b="' + esc(id) + '"><h3>Add to a collection</h3><div class="nm">' + esc(b.name) + '</div>' +
-    '<label>Collection</label><select name="c">' + list.map(function (c) { var inn = INC.get(id) && INC.get(id).has(c.id); return '<option value="' + esc(c.id) + '">' + esc(c.name) + (inn ? ' (already in)' : '') + '</option>'; }).join('') + '</select>' +
-    '<div class="f2"><div><label>Counts as</label><select name="scope"><option value="ext">Extension (does not change the core goal)</option><option value="core">Core (adds to the primary goal)</option><option value="opt">Optional</option></select></div><div><label>Role label</label><input name="role" value="Added"></div></div>' +
-    '<p class="muted small">One bottle can sit in many collections; ownership is tracked once.</p>' +
-    '<div class="dlgbtns"><button type="button" data-act="close">Cancel</button><button class="primary" type="submit">Add</button></div></form>');
+  var b = BM.get(id); if (!b) return;
+  var act = function (c) { return cstatus(c) === 'Active' ? 0 : 1; };
+  var list = allColls().sort(function (a, c) { return act(a) - act(c) || a.name.localeCompare(c.name); });
+  openDlg('<h3>Add to a collection</h3><div class="nm">' + esc(b.name) + '</div>' +
+    '<p class="muted small">Tap a collection to add this bottle. One bottle can sit in many collections; ownership is tracked once.</p>' +
+    '<div class="results" id="acl">' + list.map(function (c) { return collPickRow(c, id); }).join('') + '</div>' +
+    '<div class="row spread" style="margin-top:.8rem"><button data-act="new-coll">New collection</button><button class="primary" data-act="close">Done</button></div>');
+}
+function collPickRow(c, id) {
+  var inn = INC.get(id) && INC.get(id).has(c.id);
+  return '<div class="res" data-crow="' + esc(c.id) + '"><div><span class="nm">' + esc(c.name) + '</span>' + (cstatus(c) === 'Active' ? '<span class="tag good">Active</span>' : '') + '</div>' +
+    (inn ? '<span class="muted small">\u2713 In this collection</span>' : '<button data-act="pick-coll" data-c="' + esc(c.id) + '" data-b="' + esc(id) + '">Add</button>') + '</div>';
 }
 function addItemDlg(cid) {
   var c = CM.get(cid);
-  openDlg('<h3>Add a bottle to ' + esc(c.name) + '</h3><input id="aq" placeholder="Search the catalog" data-c="' + esc(cid) + '"><div class="results" id="ares"></div>' +
-    '<div class="row spread" style="margin-top:.8rem"><button data-act="new-bottle" data-c="' + esc(cid) + '">Bottle not listed? Create it</button><button data-act="close">Done</button></div>');
+  openDlg('<h3>Add a bottle to ' + esc(c.name) + '</h3><input id="aq" type="search" placeholder="Search: name, nickname, brand" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-c="' + esc(cid) + '"><div class="results" id="ares"></div>' +
+    '<div class="row spread" style="margin-top:.8rem"><button data-act="new-bottle" data-c="' + esc(cid) + '">Bottle not listed? Create it</button><button class="primary" data-act="close">Done</button></div>');
   fillAdd(cid, '');
-  loadCola(function () { var e = $('#aq'); if (e) fillAdd(cid, e.value); });
+  loadCola(function () { var e = $('#aq'); if (e && $('#dlg').open) fillAdd(cid, e.value); });
   setTimeout(function () { var e = $('#aq'); if (e) e.focus(); }, 50);
 }
+function addRow(cid, b, inC) {
+  return '<div class="res"><div><span class="nm">' + esc(b.name) + '</span>' + (b.src === 'cola' ? '<span class="tag">label registry</span>' : '') + '<div class="meta">' + esc(bmeta(b)) + '</div></div>' +
+    (inC ? '<span class="muted small">\u2713 In collection</span>' : '<button data-act="quick-add" data-c="' + esc(cid) + '" data-b="' + esc(b.id) + '">Add</button>') + '</div>';
+}
 function fillAdd(cid, q) {
-  var words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  var inC = new Set(items(CM.get(cid)).map(function (i) { return i.bid; }));
-  var match = function (b) { var hay = hayOf(b); return words.every(function (w) { return hay.indexOf(w) >= 0; }); };
-  var inReg = function (b) { return b.src === 'cola' && COLA.byId && COLA.byId.has(b.id); };
-  var list = Array.from(BM.values()).filter(function (b) { return !inReg(b) && match(b); }).sort(function (a, b) { return a.name.localeCompare(b.name); });
-  if (COLA.list && words.length) COLA.list.forEach(function (c) { var b = BM.get(c.id) || c; if (match(b)) list.push(b); });
-  var h = list.slice(0, 40).map(function (b) {
-    return '<div class="res"><div><span class="nm">' + esc(b.name) + '</span>' + (b.src === 'cola' ? '<span class="tag">label registry</span>' : '') + '<div class="meta">' + esc(bmeta(b)) + '</div></div>' +
-      (inC.has(b.id) ? '<span class="muted small">in collection</span>' : '<button data-act="quick-add" data-c="' + esc(cid) + '" data-b="' + esc(b.id) + '">Add</button>') + '</div>';
-  }).join('');
-  if (list.length > 40) h += '<p class="muted small">Showing 40 of ' + list.length.toLocaleString() + '. Type to narrow.</p>';
-  if (words.length && !COLA.list && !COLA.err) h += '<p class="muted small">Loading the label registry...</p>';
-  $('#ares').innerHTML = h || '<div class="empty">No matches.</div>';
+  var box = $('#ares'); if (!box) return;
+  var inC = new Set(items(CM.get(cid)).map(function (i) { return i.bid; })), Sh = window.CollectionShop, h = '';
+  q = String(q || '').trim();
+  if (!q) {
+    var mine = Array.from(inC).map(function (id) { return BM.get(id); }).filter(Boolean);
+    h = '<p class="muted small">Type a few letters. Nicknames and misspellings work (owa, ecbp, blantons).</p>' +
+      (mine.length ? '<p class="muted small" style="margin-top:.6rem">Already in this collection: ' + mine.length + '</p>' : '');
+    box.innerHTML = h; return;
+  }
+  var r = Sh && Sh.find ? Sh.find(q, 30) : { ids: [], total: 0 };
+  h = r.ids.map(function (id) { var b = BM.get(id) || guideBottle(id) || (COLA.byId && COLA.byId.get(id)); return b ? addRow(cid, b, inC.has(id)) : ''; }).join('');
+  if (r.total > r.ids.length) h += '<p class="muted small">' + r.total.toLocaleString() + ' match. Add a word to narrow it down.</p>';
+  if (r.loading) h += '<p class="muted small">Searching the label registry\u2026</p>';
+  box.innerHTML = h || '<div class="empty">No match for \u201c' + esc(q) + '\u201d. Try fewer words, or create the bottle below.</div>';
 }
 function primaryAdd(cid, bid) {
   var c = CM.get(cid); if (!c || !c.goalsEdited) return;
@@ -632,7 +660,16 @@ document.addEventListener('click', function (e) {
   if (a === 'edit-b') return bottleDlg(b);
   if (a === 'add-to-coll') return addToCollDlg(b);
   if (a === 'add-item') return addItemDlg(c);
-  if (a === 'quick-add') { if (addExtra(c, b, 'ext', 'Added')) { toast('Added'); fillAdd(c, $('#aq').value); render(); } return; }
+  if (a === 'quick-add') {
+    var okq = addExtra(c, b, 'ext', 'Added'); later();
+    t.outerHTML = '<span class="muted small">\u2713 ' + (okq ? 'Added' : 'In collection') + '</span>';
+    toast(okq ? 'Added to ' + CM.get(c).name : 'Already in that collection'); return;
+  }
+  if (a === 'pick-coll') {
+    var okp = addExtra(c, b, 'ext', 'Added'); later();
+    var row = t.closest('[data-crow]'); if (row) row.outerHTML = collPickRow(CM.get(c), b);
+    toast(okp ? 'Added to ' + CM.get(c).name : 'Already in that collection'); return;
+  }
   if (a === 'new-bottle') return newBottleDlg(c);
   if (a === 'new-coll') return collDlg();
   if (a === 'edit-coll') return collDlg(c);
@@ -674,9 +711,6 @@ document.addEventListener('submit', function (e) {
     o.s = fval(f, 's'); o.pri = Number(fval(f, 'pri')) || 2; o.max = fval(f, 'max'); o.notes = fval(f, 'notes');
     ['date', 'cost', 'src', 'loc', 'cond'].forEach(function (n) { if (f.elements[n]) o[n] = fval(f, n); });
     save(); closeDlg(); render(); toast('Saved');
-  } else if (k === 'addcoll') {
-    var ok = addExtra(fval(f, 'c'), f.dataset.b, fval(f, 'scope'), fval(f, 'role'));
-    closeDlg(); render(); toast(ok ? 'Added to collection' : 'Already in that collection');
   } else if (k === 'newbottle') {
     var nb = { id: 'u-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), brand: fval(f, 'brand'), name: fval(f, 'name'), producer: fval(f, 'producer') || fval(f, 'brand'), cat: fval(f, 'cat') || 'bourbon', custom: true };
     if (fval(f, 'proof')) nb.proof = Number(fval(f, 'proof')); if (fval(f, 'age')) nb.age = fval(f, 'age'); if (fval(f, 'year')) nb.year = Number(fval(f, 'year')); if (fval(f, 'note')) nb.note = fval(f, 'note');
@@ -782,6 +816,8 @@ window.CollectionApp = {
   after: function (fn) { AFTER.push(fn); },
   settingsCard: function (fn, first) { if (first) SETCARDS.unshift(fn); else SETCARDS.push(fn); },
   render: function () { render(); },
+  fromStorage: fromStorage,
+  later: later,
   browse: function () { return browseHtml(); },
   catPaint: function () { WIN.a = -1; catPaint(true); },
   rowBadge: function (fn) { RX = fn; },
@@ -794,10 +830,10 @@ window.CollectionApp = {
   replace: function (o) {
     SHV++;
     U = stableIds(Object.assign(blankU(), o));
-    try { localStorage.setItem(KEY, JSON.stringify(U)); } catch (e) {}
+    try { LASTRAW = JSON.stringify(U); localStorage.setItem(KEY, LASTRAW); } catch (e) {}
     rebuild();
     var ae = document.activeElement;
-    if (!$('#dlg').open && !(ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))) render();
+    if (!$('#dlg').open && !(ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))) render(); else DIRTY = true;
   }
 };
 

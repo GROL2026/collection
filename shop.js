@@ -335,7 +335,22 @@ function linkScan(id) {
     A.toast(r.status === 200 ? 'Barcode saved: next scan opens ' + b.name : r.data && r.data.error === 'friend' ? 'Only household members can save barcodes.' : 'Couldn\'t save the barcode.');
   });
 }
-window.CollectionShop = { lookup: lookup, label: label, labelFor: function (id) { return ST.labelFor[id] || null; }, labelCands: labelCands, scanCands: scanCands, labelLine: labelLine,
+/* ranked ids for a query (guide + your bottles, then the label registry once loaded); used by the add-to-collection dialog */
+function find(q, n) {
+  q = String(q || '').trim(); n = n || 30;
+  if (!q) return { ids: [], total: 0, loading: false };
+  var kn = S.rank(known(), q, { limit: n }), ids = kn.map(function (r) { return r.ref; }), names = {};
+  ids.forEach(function (id) { var b = A.bottle(id); if (b) names[S.norm(b.name)] = 1; });
+  var rl = q.length >= 3 ? registry() : null, total = kn.total;
+  if (rl) {
+    var rg = S.rank(rl, q, { limit: n + 20, fuzzy: false });
+    total += rg.total;
+    rg.forEach(function (r) { var b = A.bottle(r.ref); if (ids.length < n * 2 && b && ids.indexOf(r.ref) < 0 && !names[S.norm(b.name)]) ids.push(r.ref); });
+  }
+  if (!ids.length) { var nr = kn.near.concat(rl ? S.rank(rl, q, { limit: 1, fuzzy: false }).near : []); nr.slice(0, 10).forEach(function (r) { if (ids.indexOf(r.ref) < 0) ids.push(r.ref); }); }
+  return { ids: ids, total: total, loading: q.length >= 3 && !rl && !A.colaReady() };
+}
+window.CollectionShop = { lookup: lookup, find: find, label: label, labelFor: function (id) { return ST.labelFor[id] || null; }, labelCands: labelCands, scanCands: scanCands, labelLine: labelLine,
   newFromLabel: function (L, title) { return newFromLabel({ label: L, title: title }); },
   profile: function () { return P.forAI(P.get()); },
   search: function (q) { ST.q = String(q || ''); ST.scan = null; if (location.hash === '#/bottles') A.render(); else location.hash = '#/bottles'; },

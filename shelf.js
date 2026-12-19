@@ -130,7 +130,8 @@ function runMigrate(peers) {
   if (migrate(U, peers || [], { today: A.today(), me: myName(), nameOf: nameOf })) {
     A.save();
     if (!migrated) A.toast('Your bottles are now on the Shelf. Add details there anytime.');
-    A.render();
+    var dl = document.getElementById('dlg'), ae = document.activeElement;
+    if ((dl && dl.open) || (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))) { if (A.later) A.later(); } else A.render();
   }
   migrated = true;
 }

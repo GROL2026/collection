@@ -192,10 +192,16 @@ async function loadHousehold() {
   S.state = 'ok';
 }
 
-async function reconcile() {
+/* one tab of this browser syncs at a time; tabs share the saved data and the sync record */
+function reconcile() {
+  if (navigator.locks && navigator.locks.request) return navigator.locks.request('collection-sync', function () { return reconcile0(); }).catch(function () {});
+  return reconcile0();
+}
+async function reconcile0() {
   if (!S.hid || !uid()) return;
   if (busy) { again = true; return; }
   busy = true;
+  try { if (A.fromStorage) A.fromStorage(); } catch (e) {}
   try {
     var h = S.hid, me = uid();
     var q = await Promise.all([

@@ -10,7 +10,7 @@ if (!A || !S || !P) return;
 var esc = A.esc, money = A.money;
 var $ = function (s) { return document.querySelector(s); };
 var RKEY = 'collection.shop.recent', AKEY = 'collection.shop.ai', TTL = 7 * 864e5;
-var ST = { q: '', hi: 0, price: {}, ai: {}, regOpen: false, regN: 8, knOpen: false, scan: null, lastScan: null, labelFor: {} };
+var ST = { q: '', hi: 0, price: {}, ai: {}, regOpen: false, regN: 12, knOpen: false, scan: null, lastScan: null, labelFor: {} };
 var KN = { n: -1, list: [] }, REG = { list: null, building: false };
 
 function lsGet(k, d) { try { var v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }
@@ -78,8 +78,36 @@ function scorePill(g) { if (!g) return '<span class="spill b-none" title="Not ra
 function sugRow(id, i) {
   var b = A.bottle(id); if (!b) return '';
   var g = guideOf(b);
-  return '<button type="button" class="sug' + (i === ST.hi ? ' hi' : '') + '" data-sopen="' + esc(id) + '" data-i="' + i + '"><span class="st"><span class="nm">' + esc(b.name) + '</span> ' + stateTag(id) +
+  return '<button type="button" class="sug' + (i === ST.hi ? ' hi' : '') + '" data-sopen="' + esc(id) + '" data-i="' + i + '"><span class="st"><span class="nm">' + esc(b.name) + '</span> ' + stateTag(id) + (b.src === 'cola' && !g ? '<span class="tag" title="Known only from its federal label approval: no rating yet">label only</span>' : '') +
     '<span class="meta">' + esc(meta(b, g)) + '</span></span>' + scorePill(g) + '</button>';
+}
+
+/* ---------- one bottle list ----------
+   Guide / Handbook / your bottles come first. A registry label that is just a filing of one of them (guideOf) is folded
+   into that bottle, which joins the list if the query didn't already find it; a bare brand filing ("Wild Turkey") is
+   dropped when that brand's bottles are listed. Only labels for bottles the guide doesn't cover are listed on their own. */
+function merged(q, kLim, rLim) {
+  var kn = S.rank(known(), q, { limit: 1000 }), ids = kn.map(function (r) { return r.ref; }), have = {}, names = {}, brands = {};
+  ids.forEach(function (id) { var b = A.bottle(id); have[id] = 1; if (b) { names[S.norm(b.name)] = 1; brands[S.norm(b.brand)] = 1; } });
+  var labels = [], extra = [], rl = q.length >= 3 ? registry() : null, rg = null, labTotal = 0;
+  var nmList = Object.keys(names).map(function (k) { return ' ' + k + ' '; });
+  var pre = Object.keys(names).filter(function (k) { return k.split(' ').length >= 2; }).map(function (k) { return k + ' '; });
+  if (rl) {
+    rg = S.rank(rl, q, { limit: 1500, fuzzy: false, nearLimit: 6 });
+    rg.forEach(function (r) {
+      var b = A.bottle(r.ref); if (!b || have[r.ref]) return;
+      var g = guideOf(b), kid = g && A.bottle(g.id) ? g.id : null;
+      if (kid) { if (!have[kid]) { have[kid] = 1; extra.push(kid); } return; }
+      var nb = S.norm(b.name);
+      if (names[nb] || (nb === S.norm(b.brand) && brands[nb]) || pre.some(function (k) { return nb.indexOf(k) === 0; }) || nmList.some(function (k) { return k.indexOf(' ' + nb + ' ') >= 0; })) return;   /* a bare "Weller" filing is less than any Weller bottle listed */   /* "Wild Turkey 101 750ML" is a filing of Wild Turkey 101 */
+      names[nb] = 1; labTotal++; if (labels.length < rLim) labels.push(r.ref);
+    });
+  }
+  var all = ids.concat(extra), near = [];
+  if (all.length + labTotal < 3) {
+    near = kn.near.concat(rg ? rg.near : []).map(function (r) { return r.ref; }).filter(function (id) { if (have[id] || !A.bottle(id)) return false; have[id] = 1; return true; }).slice(0, 8);
+  }
+  return { known: all.slice(0, kLim), knTotal: all.length, labels: labels, labTotal: labTotal, more: labTotal > labels.length, near: near, loading: q.length >= 3 && !rl && !A.colaReady() };
 }
 
 /* ---------- search view ---------- */
@@ -88,38 +116,21 @@ function results() { return scanHtml() + results0(); }
 function results0() {
   var q = ST.q.trim();
   if (!q) return emptyState();
-  var kn = S.rank(known(), q, { limit: ST.knOpen ? 500 : 12 }), ids = kn.map(function (r) { return r.ref; }), names = {};
-  ids.forEach(function (id) { var b = A.bottle(id); if (b) names[S.norm(b.name)] = 1; });
-  var reg = [], regAll = null, rl = q.length >= 3 ? registry() : null;
-  /* registry rows that repeat a known bottle are hidden, so ask for extra and trim to the page size after */
-  if (rl) {
-    regAll = S.rank(rl, q, { limit: ST.regN + 40, fuzzy: false, nearLimit: 6 });
-    var dup = function (id) { var b = A.bottle(id), gg = b && guideOf(b); return !b || ids.indexOf(id) >= 0 || names[S.norm(b.name)] || (gg && ids.indexOf(gg.id) >= 0); };
-    reg = regAll.map(function (r) { return r.ref; }).filter(function (id) { return !dup(id); }).slice(0, ST.regN);
-  }
-  var regTotal = regAll ? regAll.total : 0;
-  /* nothing matches every word: show bottles that match the brand and most of the rest */
-  var near = [];
-  if (kn.total + regTotal < 3) {
-    var seen = {}; ids.concat(reg).forEach(function (id) { seen[id] = 1; });
-    near = kn.near.concat(regAll ? regAll.near : []).map(function (r) { return r.ref; }).filter(function (id) { if (seen[id] || !A.bottle(id)) return false; seen[id] = 1; return true; }).slice(0, 8);
-  }
-  LAST = (ST.scan && ST.scan.cands ? ST.scan.cands : []).concat(ids, reg, near);
-  var h = '';
-  if (kn.length) {
-    h += '<p class="muted small skey">' + (kn.total > 1 ? kn.total + ' bottles in the guide and your collections. ' : '') + 'Number = collectability, 0\u2013100</p><div class="sugs">' + ids.map(sugRow).join('') + '</div>';
-    if (kn.total > kn.length) h += '<button type="button" class="ghost small" data-sknall="1">Show all ' + kn.total + '</button>';
-  }
-  if (reg.length) {
-    h += '<h2 class="regh">From the federal label registry <span class="muted small">(' + regTotal + ' label' + (regTotal === 1 ? '' : 's') + ' match)</span></h2><p class="muted small" style="margin-top:-.3rem">Every approved label. No built-in rating, but Claude can still analyse one when you open it.</p><div class="sugs">' +
-      reg.map(function (id, j) { return sugRow(id, ids.length + j); }).join('') + '</div>';
-    if (regAll.total > ST.regN) h += '<button type="button" class="ghost small" data-smore="1">Show more registry matches</button>';
-  } else if (q.length >= 3 && !rl && !A.colaReady()) h += '<p class="muted small">Searching the label registry\u2026</p>';
-  if (near.length) {
+  var m = merged(q, ST.knOpen ? 1000 : 12, ST.regN);
+  LAST = (ST.scan && ST.scan.cands ? ST.scan.cands : []).concat(m.known, m.labels, m.near);
+  var n = m.knTotal + m.labTotal, h = '', i = 0;
+  if (n) {
+    h += '<p class="muted small skey">' + n.toLocaleString() + ' bottle' + (n === 1 ? '' : 's') + '. Number = collectability, 0\u2013100</p><div class="sugs">' +
+      m.known.map(function (id) { return sugRow(id, i++); }).join('');
+    if (m.knTotal > m.known.length) h += '</div><button type="button" class="ghost small" data-sknall="1">Show all ' + m.knTotal + ' rated bottles</button><div class="sugs">';
+    h += m.labels.map(function (id) { return sugRow(id, i++); }).join('') + '</div>';
+    if (m.more) h += '<button type="button" class="ghost small" data-smore="1">Show more</button>';
+  } else if (m.loading) h += '<p class="muted small">Searching\u2026</p>';
+  if (m.near.length) {
     h += '<h2 class="regh">Close matches</h2><p class="muted small" style="margin-top:-.3rem">Nothing matches every word. These match the brand and most of what you typed.</p><div class="sugs">' +
-      near.map(function (id, j) { return sugRow(id, ids.length + reg.length + j); }).join('') + '</div>';
+      m.near.map(function (id) { return sugRow(id, i++); }).join('') + '</div>';
   }
-  if (!kn.length && !reg.length && !near.length && (A.colaReady() || q.length < 3)) h += '<div class="empty">No match for \u201c' + esc(q) + '\u201d. Check the spelling or try fewer words (brand + one word works best).' +
+  if (!n && !m.near.length && !m.loading) h += '<div class="empty">No match for \u201c' + esc(q) + '\u201d. Check the spelling or try fewer words (brand + one word works best).' +
     '<div style="margin-top:.6rem"><button type="button" data-act="new-bottle">Add it as a new bottle</button></div></div>';
   else if (q.length >= 3 && A.colaReady()) h += '<p class="small muted" style="margin-top:1rem">Not the one? <button type="button" class="ghost small" data-act="new-bottle">Add it as a new bottle</button></p>';
   return h;
@@ -339,16 +350,8 @@ function linkScan(id) {
 function find(q, n) {
   q = String(q || '').trim(); n = n || 30;
   if (!q) return { ids: [], total: 0, loading: false };
-  var kn = S.rank(known(), q, { limit: n }), ids = kn.map(function (r) { return r.ref; }), names = {};
-  ids.forEach(function (id) { var b = A.bottle(id); if (b) names[S.norm(b.name)] = 1; });
-  var rl = q.length >= 3 ? registry() : null, total = kn.total;
-  if (rl) {
-    var rg = S.rank(rl, q, { limit: n + 20, fuzzy: false });
-    total += rg.total;
-    rg.forEach(function (r) { var b = A.bottle(r.ref); if (ids.length < n * 2 && b && ids.indexOf(r.ref) < 0 && !names[S.norm(b.name)]) ids.push(r.ref); });
-  }
-  if (!ids.length) { var nr = kn.near.concat(rl ? S.rank(rl, q, { limit: 1, fuzzy: false }).near : []); nr.slice(0, 10).forEach(function (r) { if (ids.indexOf(r.ref) < 0) ids.push(r.ref); }); }
-  return { ids: ids, total: total, loading: q.length >= 3 && !rl && !A.colaReady() };
+  var m = merged(q, n, n);
+  return { ids: m.known.concat(m.labels, m.near), total: m.knTotal + m.labTotal, loading: m.loading };
 }
 window.CollectionShop = { lookup: lookup, find: find, label: label, labelFor: function (id) { return ST.labelFor[id] || null; }, labelCands: labelCands, scanCands: scanCands, labelLine: labelLine,
   newFromLabel: function (L, title) { return newFromLabel({ label: L, title: title }); },
@@ -603,7 +606,7 @@ function open(id) { ST.hi = 0; linkScan(id); location.hash = '#/bottles/' + enco
 
 /* ---------- events ---------- */
 document.addEventListener('input', function (e) {
-  if (e.target.id === 'sq') { ST.q = e.target.value; ST.hi = 0; ST.regOpen = false; ST.regN = 8; ST.knOpen = false; paintResults(); }
+  if (e.target.id === 'sq') { ST.q = e.target.value; ST.hi = 0; ST.regOpen = false; ST.regN = 12; ST.knOpen = false; paintResults(); }
 });
 document.addEventListener('keydown', function (e) {
   if (e.target.id !== 'sq') return;
@@ -627,7 +630,7 @@ document.addEventListener('click', function (e) {
   if (t.dataset.srescan) { var ls = ST.lastScan; if (ls) { ST.scan = { upc: ls.upc, state: 'ready', title: '', cands: [], t: Date.now() }; ST.q = ''; location.hash = '#/bottles'; } return; }
   if (t.dataset.sopen) { e.preventDefault(); open(t.dataset.sopen); }
   else if (t.dataset.sclear) { ST.q = ''; var i = $('#sq'); if (i) { i.value = ''; i.focus(); } paintResults(); }
-  else if (t.dataset.smore) { ST.regOpen = true; ST.regN += 40; paintResults(); }
+  else if (t.dataset.smore) { ST.regN += 40; paintResults(); }
   else if (t.dataset.sknall) { ST.knOpen = true; paintResults(); }
   else if (t.dataset.sask) { var pi = $('#sp'); if (pi) ST.price[t.dataset.sask] = pi.value; ask(t.dataset.sask, !!t.dataset.sfresh); }
   else if (t.dataset.sprof) { setTimeout(function () { var c = $('#profile'); if (c) c.scrollIntoView({ block: 'start' }); }, 60); }

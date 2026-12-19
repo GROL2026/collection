@@ -2,13 +2,21 @@
    - forgiving spelling: "blantons", "Blanton's" and "blanton" all match; one or two typos are tolerated ("weler", "stag")
    - nicknames and shorthand: aliases per bottle (OWA, ECBP, BTAC, Pappy...) plus common words (bib, bp, cs, sib, yr)
    - the last word is treated as "still typing" (prefix match) so suggestions appear after a couple of letters
-   - known bottles (guide, Handbook, your own) are ranked above the 22k-entry label registry, which gets a cheaper match */
+   - generic words (bourbon, whiskey, kentucky...) never rule a bottle out; the category (rye, malt...) is searchable too
+   - known bottles (guide, Handbook, your own) are ranked above the 75k-entry label registry, whose typos are corrected via its word list */
 (function (root) {
 'use strict';
 
 var SYN = { bib: 'bottled in bond', bnb: 'bottled in bond', bp: 'barrel proof', cs: 'cask strength', sib: 'single barrel', smb: 'small batch',
   ltd: 'limited', le: 'limited edition', fp: 'full proof', bt: 'buffalo trace', yr: 'year', yrs: 'year', st: 'saint', mt: 'mount' };
 
+/* generic words that rarely appear in a label's name: they help ranking when they match but never disqualify a bottle */
+var OPT = { bourbon: 1, whiskey: 1, whisky: 1, kentucky: 1, straight: 1, the: 1, of: 1, and: 1, a: 1, sour: 1, mash: 1, tennessee: 1,
+  american: 1, distillery: 1, distilling: 1, co: 1, company: 1, brand: 1 };
+/* searchable words for a category, so "knob creek rye" or "stagg bourbon" finds labels whose name doesn't say it */
+var CATW = { bourbon: 'bourbon', rye: 'rye', 'wheat-whiskey': 'wheat whiskey', 'corn-whiskey': 'corn whiskey', malt: 'malt single malt',
+  blend: 'blend blended', 'american-whiskey': 'american whiskey' };
+function catWords(c) { return CATW[c] || ''; }
 function norm(s) {
   s = String(s == null ? '' : s).toLowerCase();
   if (s.normalize) s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -21,7 +29,8 @@ function words(s) { var n = norm(s); return n ? n.split(' ') : []; }
 /* query words; shorthand (bib, bp, cs...) is tried both as typed and expanded */
 function qwords(q) {
   var ws = words(q);
-  return ws.map(function (w, i) { return { w: w, last: i === ws.length - 1, alt: SYN[w] ? SYN[w].split(' ') : null }; });
+  var allOpt = ws.every(function (w) { return OPT[w]; });
+  return ws.map(function (w, i) { return { w: w, last: i === ws.length - 1, alt: SYN[w] ? SYN[w].split(' ') : null, opt: !allOpt && !!OPT[w] }; });
 }
 
 /* Damerau-Levenshtein with an early exit when the distance must exceed max */
@@ -62,6 +71,7 @@ function wordScore(q, e, fuzzy) {
   for (var i = 0; i < q.alt.length; i++) { var a = wordScore1({ w: q.alt[i] }, e, false); if (!a) return 0; tot += a; }
   return Math.min(10, tot / q.alt.length);
 }
+var FZ = false;   /* set when the last scored word matched only by a typo */
 function wordScore1(q, e, fuzzy) {
   var w = q.w, best = 0, i, t, n = w.length, isNum = /^\d+$/.test(w);
   for (i = 0; i < e.toks.length; i++) {
@@ -72,36 +82,81 @@ function wordScore1(q, e, fuzzy) {
     if (!isNum && n >= 4 && t.indexOf(w) > 0) best = Math.max(best, 3);
     if (fuzzy && !isNum && best < 5) {
       var m = allow(n);
-      if (m && Math.abs(t.length - n) <= m && dist(w, t, m) <= m) best = Math.max(best, 5);
-      else if (m && q.last && t.length > n && dist(w, t.slice(0, n), m) <= m) best = Math.max(best, 4);
+      if (m && Math.abs(t.length - n) <= m && dist(w, t, m) <= m) { if (best < 5) FZ = true; best = Math.max(best, 5); }
+      else if (m && q.last && t.length > n && dist(w, t.slice(0, n), m) <= m) { if (best < 4) FZ = true; best = Math.max(best, 4); }
     }
   }
   if (!best && n >= 4 && e.squash.indexOf(w) >= 0) best = 3;
+  if (!best && q.fix) for (i = 0; i < q.fix.length; i++) if (e.toks.indexOf(q.fix[i]) >= 0) { best = 5; FZ = true; break; }
   return best;
 }
 
-/* rank entries for a query; opts: {fuzzy: true, limit: 8} */
+/* Word list of a big index (the label registry), built once. Typo tolerance there would be too slow per entry, so instead each
+   query word that no label contains is corrected against this list first ("wodford" -> "woodford", "mckena" -> "mckenna"). */
+function vocab(list) {
+  if (list._voc) return list._voc;
+  var cnt = Object.create(null), byLen = [];
+  for (var k = 0; k < list.length; k++) { var ts = list[k].toks; for (var i = 0; i < ts.length; i++) cnt[ts[i]] = (cnt[ts[i]] || 0) + 1; }
+  Object.keys(cnt).forEach(function (t) { if (!/^\d+$/.test(t)) (byLen[t.length] = byLen[t.length] || []).push(t); });
+  list._voc = { cnt: cnt, byLen: byLen };
+  return list._voc;
+}
+function fixWords(qs, voc) {
+  qs.forEach(function (q) {
+    var w = q.w, n = w.length, m = allow(n);
+    if (!m || /^\d+$/.test(w) || voc.cnt[w]) return;
+    if (q.last) { var pl = voc.byLen; for (var L = n + 1; L < pl.length; L++) { var a = pl[L]; if (a) for (var j = 0; j < a.length; j++) if (a[j].indexOf(w) === 0) return; } }
+    var c = [];
+    for (var len = n - m; len <= n + m; len++) {
+      var arr = voc.byLen[len]; if (!arr) continue;
+      for (var i = 0; i < arr.length; i++) if (dist(w, arr[i], m) <= m) c.push(arr[i]);
+    }
+    if (!c.length && q.last) for (var L2 = n + 1; L2 < voc.byLen.length; L2++) { var b = voc.byLen[L2]; if (b) for (var k = 0; k < b.length; k++) if (dist(w, b[k].slice(0, n), m) <= m) c.push(b[k]); }
+    c.sort(function (x, y) { return voc.cnt[y] - voc.cnt[x]; });
+    if (c.length) q.fix = c.slice(0, 4);
+  });
+}
+
+/* rank entries for a query; opts: {fuzzy: true, limit: 8, cut: true}
+   fuzzy:false (big lists) corrects misspelt words against the list's word list instead of comparing every entry.
+   Returns the best matches; .total is how many matched in all, and .near holds bottles matching all but one or two words
+   (only when there are few full matches), so a long query never comes back empty. */
 function rank(list, q, opts) {
   opts = opts || {};
-  var qs = qwords(q); if (!qs.length) return [];
-  var fuzzy = opts.fuzzy !== false, lim = opts.limit || 8, out = [];
-  var qn = norm(q);
+  var qs = qwords(q); if (!qs.length) { var z = []; z.total = 0; z.near = []; return z; }
+  var fuzzy = opts.fuzzy !== false, lim = opts.limit || 8, out = [], near = [];
+  if (!fuzzy && list.length) fixWords(qs, vocab(list));
+  var qn = norm(q), need = qs.filter(function (x) { return !x.opt; }).length;
+  var maxMiss = need >= 3 ? need - 2 : need === 2 ? 1 : 0;
+  var lead = -1; for (var x = 0; x < qs.length; x++) if (!qs[x].opt) { lead = x; break; }   /* close matches must match the first word (usually the brand) */
   for (var k = 0; k < list.length; k++) {
-    var e = list[k], tot = 0, ok = true, ws = [];
-    for (var i = 0; i < qs.length; i++) { var s = wordScore(qs[i], e, fuzzy); if (!s) { ok = false; break; } tot += s; ws.push(s); }
-    if (!ok) continue;
+    var e = list[k], tot = 0, miss = 0, ws = [], fz = false;
+    for (var i = 0; i < qs.length; i++) {
+      FZ = false;
+      var s = wordScore(qs[i], e, fuzzy);
+      if (FZ) fz = true;
+      if (!s && !qs[i].opt && ++miss > maxMiss) break;
+      tot += s; ws.push(s);
+    }
+    if (miss > maxMiss) continue;
     if (e.name.indexOf(qn) === 0) tot += 6; else if (e.name.indexOf(qn) > 0) tot += 3;
     tot -= Math.max(0, e.nameToks.length - qs.length) * 0.35;   /* prefer the shortest name that matches ("weller" -> Special Reserve before Weller Full Proof 2026) */
     tot += e.boost;
-    out.push({ ref: e.ref, score: tot, ws: ws });
+    if (miss) { if (ws[lead]) near.push({ ref: e.ref, score: tot - miss * 4 }); }
+    else out.push({ ref: e.ref, score: tot, ws: ws, fz: fz });
   }
   /* a word that some bottle matches exactly or as a prefix should not also pull in bottles that only match it by a typo */
-  qs.forEach(function (q, i) { if (out.some(function (r) { return r.ws[i] >= 8; })) out = out.filter(function (r) { return r.ws[i] > 5; }); });
-  out.forEach(function (r) { delete r.ws; });
+  qs.forEach(function (q, i) { if (out.some(function (r) { return r.ws[i] >= 8; })) out = out.filter(function (r) { return r.ws[i] > 5 || (q.opt && !r.ws[i]); }); });
   out.sort(function (a, b) { return b.score - a.score; });
-  /* drop weak tail matches (usually a typo match on a common word, e.g. "barrell" ~ "barrel") when a strong match exists */
-  if (out.length && opts.cut !== false) { var top = out[0].score; out = out.filter(function (r) { return r.score >= top * 0.6; }); }
-  return out.slice(0, lim);
+  /* drop weak typo-only matches (e.g. "barrell" ~ "barrel") when a strong match exists; real matches are never dropped */
+  if (out.length && opts.cut !== false) { var top = out[0].score; out = out.filter(function (r) { return !r.fz || r.score >= top * 0.6; }); }
+  out.forEach(function (r) { delete r.ws; delete r.fz; });
+  var res = out.slice(0, lim);
+  res.total = out.length;
+  near.sort(function (a, b) { return b.score - a.score; });
+  res.near = out.length < 5 ? near.slice(0, opts.nearLimit || lim) : [];
+  res.nearTotal = out.length < 5 ? near.length : 0;
+  return res;
 }
 
 /* Match a product title from a barcode database ("Weller Antique 107 Kentucky Straight Wheated Bourbon 750ml") against bottle
@@ -139,7 +194,7 @@ function matchTitle(list, title, opts) {
   return out.slice(0, opts.limit || 6);
 }
 
-var api = { norm: norm, words: words, qwords: qwords, dist: dist, entry: entry, rank: rank, matchTitle: matchTitle };
+var api = { norm: norm, words: words, qwords: qwords, dist: dist, entry: entry, rank: rank, matchTitle: matchTitle, catWords: catWords, vocab: vocab };
 if (typeof module === 'object' && module.exports) module.exports = api;
 if (root) root.CollectionSearch = api;
 })(typeof window !== 'undefined' ? window : null);

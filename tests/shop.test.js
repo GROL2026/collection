@@ -33,7 +33,9 @@ test('nicknames and shorthand', () => {
 });
 
 test('a typo match does not crowd out an exact one', () => {
-  assert.deepStrictEqual(top('barrell bourbon', 8), ['Barrell Bourbon (batch)']);
+  const r = top('barrell bourbon', 8);
+  assert.strictEqual(r[0], 'Barrell Bourbon (batch)');
+  assert.ok(r.every((n) => /^Barrell /.test(n)), r.join(', '));   /* no "barrel" typo matches (Elijah Craig Barrel Proof...) */
 });
 
 test('last word is matched as a prefix while typing', () => {
@@ -75,4 +77,39 @@ test('barcode titles map to the right bottle', () => {
   assert.strictEqual(t('Elijah Craig Barrel Proof Bourbon'), 'Elijah Craig Barrel Proof (batch)');
   assert.strictEqual(t('Old Forester 1920 Prohibition Style 750 ML'), 'Old Forester 1920 Prohibition Style');
   assert.strictEqual(S.matchTitle(L, 'Organic Apple Juice 1L').length, 0);
+});
+
+/* ---- completeness: search must not hide bottles (Dec 2026) ---- */
+const LC = guide.map((g) => S.entry(g, [g.n, g.br, g.p, S.catWords(g.c)], g.al, boost(g)));
+const all = (q, o) => S.rank(LC, q, Object.assign({ limit: 999 }, o));
+
+test('reports how many bottles matched, not just the first page', () => {
+  const r = S.rank(LC, 'weller', { limit: 3 });
+  assert.strictEqual(r.length, 3);
+  assert.ok(r.total > 3, 'total ' + r.total);
+});
+
+test('generic words like bourbon or kentucky never rule a bottle out', () => {
+  assert.ok(all('stagg bourbon').some((r) => /Stagg/.test(r.ref.n)));
+  assert.ok(all('eagle rare kentucky straight bourbon').some((r) => /Eagle Rare/.test(r.ref.n)));
+  assert.ok(all('bourbon').length > 0);   /* on its own it is still a real search word */
+});
+
+test('category is searchable even when the name does not say it', () => {
+  const reg = [S.entry('kc', ['Knob Creek', 'Knob Creek', 'Kentucky', S.catWords('rye')], null, 0), S.entry('kb', ['Knob Creek', 'Knob Creek', 'Kentucky', S.catWords('bourbon')], null, 0)];
+  assert.deepStrictEqual(S.rank(reg, 'knob creek rye', { fuzzy: false }).map((r) => r.ref), ['kc']);
+});
+
+test('big-list search (fuzzy off) still corrects typos from its word list', () => {
+  const reg = guide.map((g) => S.entry(g.n, [g.n, g.br, g.p], null, 0));
+  assert.ok(S.rank(reg, 'wodford reserve', { fuzzy: false }).length > 0);
+  assert.ok(S.rank(reg, 'henry mckena', { fuzzy: false }).some((r) => /McKenna/.test(r.ref)));
+  assert.ok(S.rank(reg, 'fou roses', { fuzzy: false }).some((r) => /Four Roses/.test(r.ref)));
+});
+
+test('a long query with one unknown word offers close matches on the brand', () => {
+  const r = S.rank(LC, 'weller antique 107 holiday', { limit: 5 });
+  assert.strictEqual(r.length, 0);
+  assert.ok(r.near.length > 0 && /Weller/.test(r.near[0].ref.n));
+  assert.ok(r.near.every((x) => /Weller/.test(x.ref.n)), 'close matches must match the brand');
 });
